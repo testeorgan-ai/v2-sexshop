@@ -289,7 +289,13 @@ function initAgeGate() {
   });
 
   document.getElementById("btnDenyAge").addEventListener("click", () => {
-    document.getElementById("ageDeniedMsg").classList.remove("hidden");
+    localStorage.removeItem("cherry_age_verified");
+    const msg = document.getElementById("ageDeniedMsg");
+    if (msg) {
+      msg.textContent = "Acesso permitido apenas para maiores de 18 anos. Redirecionando...";
+      msg.classList.remove("hidden");
+    }
+    window.location.replace("https://www.google.com.br");
   });
 
   document.getElementById("btnReopenAgeGate").addEventListener("click", () => {
