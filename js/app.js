@@ -279,26 +279,52 @@ function syncCartWithCatalog() {
 
 function initAgeGate() {
   const modal = document.getElementById("ageGateModal");
+  let ageRedirectTimer = null;
+
+  const clearAgeRedirect = () => {
+    if (ageRedirectTimer) {
+      clearInterval(ageRedirectTimer);
+      ageRedirectTimer = null;
+    }
+  };
+
   if (localStorage.getItem("cherry_age_verified") === "true") {
     modal.classList.remove("active");
   }
 
   document.getElementById("btnConfirmAge").addEventListener("click", () => {
+    clearAgeRedirect();
     localStorage.setItem("cherry_age_verified", "true");
     modal.classList.remove("active");
   });
 
   document.getElementById("btnDenyAge").addEventListener("click", () => {
+    clearAgeRedirect();
     localStorage.removeItem("cherry_age_verified");
     const msg = document.getElementById("ageDeniedMsg");
-    if (msg) {
-      msg.textContent = "Acesso permitido apenas para maiores de 18 anos. Redirecionando...";
+    let secondsLeft = 8;
+
+    const updateMsg = () => {
+      if (!msg) return;
+      const unidade = secondsLeft === 1 ? "segundo" : "segundos";
+      msg.textContent = `Acesso permitido apenas para maiores de 18 anos conforme a legislação vigente. Redirecionando em ${secondsLeft} ${unidade}...`;
       msg.classList.remove("hidden");
-    }
-    window.location.replace("https://www.google.com.br");
+    };
+
+    updateMsg();
+    ageRedirectTimer = setInterval(() => {
+      secondsLeft -= 1;
+      if (secondsLeft <= 0) {
+        clearAgeRedirect();
+        window.location.replace("https://www.google.com.br");
+        return;
+      }
+      updateMsg();
+    }, 1000);
   });
 
   document.getElementById("btnReopenAgeGate").addEventListener("click", () => {
+    clearAgeRedirect();
     localStorage.removeItem("cherry_age_verified");
     document.getElementById("ageDeniedMsg").classList.add("hidden");
     modal.classList.add("active");
