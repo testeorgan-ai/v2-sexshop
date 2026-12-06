@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel Administrativo | Cherry Sex Shop</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/x-icon" href="assets/img/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/img/apple-touch-icon.png" />
+  <link rel="manifest" href="assets/img/site.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body>
+
+  <!-- AVISOS FLUTUANTES DE NOVOS PEDIDOS E PAGAMENTOS -->
+  <div id="adminToastContainer" class="admin-toast-container" aria-live="polite"></div>
+
+  <!-- TELA DE LOGIN -->
+  <section id="loginSection" class="admin-login-wrapper">
+    <div class="modal-card admin-login-card">
+      <div class="age-badge" style="font-size: 1.5rem;">🍒</div>
+      <h1>Área Administrativa</h1>
+      <p>Acesso restrito para gestão de catálogo, fotos, estoque e pedidos da <strong>Cherry Sex Shop</strong>.</p>
+
+      <form id="adminLoginForm" class="checkout-form">
+        <div class="form-group">
+          <label for="adminEmail">E-mail de Acesso</label>
+          <input type="email" id="adminEmail" required placeholder="admin@cherrysexshop.com.br" />
+        </div>
+        <div class="form-group">
+          <label for="adminPassword">Senha</label>
+          <input type="password" id="adminPassword" required placeholder="••••••••" />
+        </div>
+        <div id="loginErrorMsg" class="age-denied-msg hidden"></div>
+        <button type="submit" id="btnLoginSubmit" class="btn btn-primary btn-full">
+          Entrar no Painel
+        </button>
+      </form>
+
+      <a href="index.html" class="btn-link-muted" style="display:inline-block;margin-top:16px;">← Voltar para a vitrine</a>
+    </div>
+  </section>
+
+  <!-- PAINEL LOGADO -->
+  <div id="dashboardSection" class="hidden">
+    <header class="site-header">
+      <div class="container header-inner">
+        <div class="brand-logo">
+          <img
+            src="assets/img/logo.png"
+            alt="Cherry Sex Shop"
+            class="logo-img"
+            onerror="this.style.display='none'; document.getElementById('adminLogoFallback').style.display='flex';"
+          />
+          <div id="adminLogoFallback" class="logo-fallback" style="display:none;">
+            <span class="logo-icon-circle">🍒</span>
+            <div class="logo-text-group">
+              <span class="logo-title">Cherry</span>
+              <span class="logo-sub">PAINEL ADMIN</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-nav-tabs">
+          <button type="button" class="cat-btn active" data-tab="products">Produtos & Estoque</button>
+          <button type="button" class="cat-btn" data-tab="orders">
+            Pedidos Recebidos
+            <span id="ordersAlertBadge" class="admin-alert-badge hidden">0</span>
+          </button>
+          <button type="button" class="cat-btn" data-tab="settings">Configurações</button>
+        </div>
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button type="button" id="btnEnableAlerts" class="btn btn-outline btn-sm">🔔 Ativar Alertas</button>
+          <a href="index.html" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Ver Loja</a>
+          <button type="button" id="btnAdminLogout" class="btn btn-ghost btn-sm">Sair</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container admin-main">
+      <!-- ABA 1: PRODUTOS -->
+      <div id="tabProducts">
+        <div class="admin-grid">
+          <div class="admin-panel-box">
+            <div class="panel-box-header">
+              <h2 id="formProductTitle">Cadastrar Novo Produto</h2>
+              <button type="button" id="btnCancelEdit" class="btn btn-ghost btn-sm hidden">Cancelar Edição</button>
+            </div>
+
+            <form id="productForm" class="checkout-form">
+              <input type="hidden" id="prodId" />
+              <input type="hidden" id="prodExistingImage" />
+
+              <div class="form-group">
+                <label for="prodName">Nome do Produto *</label>
+                <input type="text" id="prodName" required placeholder="Ex: Gel Térmico Cherry Kiss 50ml" />
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="prodCategory">Categoria *</label>
+                  <select id="prodCategory" class="admin-select" required>
+                    <option value="Cosméticos">Cosméticos</option>
+                    <option value="Vibradores">Vibradores</option>
+                    <option value="Casais">Casais</option>
+                    <option value="Lingeries">Lingeries</option>
+                    <option value="Acessórios">Acessórios</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="prodTag">Selo de Destaque</label>
+                  <input type="text" id="prodTag" value="Destaque" placeholder="Ex: Mais Vendido, Silencioso" />
+                </div>
+              </div>
+
+              <div class="form-grid-2">
+                <div class="form-group">
+                  <label for="prodPrice">Preço (R$) *</label>
+                  <input type="number" id="prodPrice" step="0.01" min="1" required placeholder="89.90" />
+                </div>
+                <div class="form-group">
+                  <label for="prodStock">Quantidade em Estoque *</label>
+                  <input type="number" id="prodStock" min="0" value="10" required />
+                </div>
+              </div>
+
+              <div class="shipping-dims-box">
+                <span class="dims-title">📦 Peso e Caixa (usado no cálculo automático de frete)</span>
+                <div class="form-grid-2" style="margin-top:8px;">
+                  <div class="form-group">
+                    <label for="prodWeight">Peso com embalagem (kg)</label>
+                    <input type="number" id="prodWeight" step="0.010" min="0.050" value="0.250" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="prodLength">Comprimento (cm)</label>
+                    <input type="number" id="prodLength" min="11" value="20" required />
+                  </div>
+                </div>
+                <div class="form-grid-2" style="margin-top:8px;">
+                  <div class="form-group">
+                    <label for="prodWidth">Largura (cm)</label>
+                    <input type="number" id="prodWidth" min="8" value="15" required />
+                  </div>
+                  <div class="form-group">
+                    <label for="prodHeight">Altura (cm)</label>
+                    <input type="number" id="prodHeight" min="2" value="8" required />
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="prodImageFile">Foto do Produto (PNG, JPG ou WebP)</label>
+                <input type="file" id="prodImageFile" accept="image/*" class="file-input" />
+                <div id="imagePreviewBox" class="image-preview-box hidden">
+                  <img id="imagePreviewImg" src="" alt="Pré-visualização" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="prodShortDesc">Descrição Curta (aparece no card) *</label>
+                <input type="text" id="prodShortDesc" required maxlength="130" placeholder="Resumo atrativo em até 130 caracteres" />
+              </div>
+
+              <div class="form-group">
+                <label for="prodFullDesc">Descrição Completa</label>
+                <textarea id="prodFullDesc" rows="3" class="admin-textarea" placeholder="Detalhes completos, modo de uso e benefícios..."></textarea>
+              </div>
+
+              <div class="form-grid-3">
+                <div class="form-group">
+                  <label for="specMaterial">Material</label>
+                  <input type="text" id="specMaterial" placeholder="Silicone médico" />
+                </div>
+                <div class="form-group">
+                  <label for="specPower">Alimentação / Vol.</label>
+                  <input type="text" id="specPower" placeholder="USB ou 50ml" />
+                </div>
+                <div class="form-group">
+                  <label for="specExtra">Resistência / Uso</label>
+                  <input type="text" id="specExtra" placeholder="À prova d'água" />
+                </div>
+              </div>
+
+              <label class="checkbox-row">
+                <input type="checkbox" id="prodActive" checked />
+                <span>Produto visível na vitrine da loja</span>
+              </label>
+
+              <button type="submit" id="btnSaveProduct" class="btn btn-primary btn-full">
+                Salvar Produto na Loja
+              </button>
+            </form>
+          </div>
+
+          <div class="admin-panel-box">
+            <div class="panel-box-header">
+              <h2>Catálogo Cadastrado</h2>
+              <span id="adminProdCount" class="results-subtitle">0 itens</span>
+            </div>
+            <div id="adminProductsList" class="admin-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABA 2: PEDIDOS -->
+      <div id="tabOrders" class="hidden">
+        <div class="admin-panel-box">
+          <div class="panel-box-header">
+            <div>
+              <h2>Pedidos da Loja</h2>
+              <p class="results-subtitle">Atualização automática a cada 10 segundos. Acompanhe pagamentos e rastreios.</p>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button type="button" id="btnRefreshOrders" class="btn btn-outline btn-sm">↻ Atualizar Agora</button>
+              <select id="orderStatusFilter" class="admin-select" style="max-width:220px;">
+                <option value="Todos">Todos os Status</option>
+                <option value="Aguardando Pagamento">Aguardando Pagamento</option>
+                <option value="Pago">Pago (Pronto p/ Envio)</option>
+                <option value="Em Separação">Em Separação</option>
+                <option value="Enviado">Enviado</option>
+                <option value="Entregue">Entregue</option>
+                <option value="Cancelado">Cancelado</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="adminOrdersList" class="orders-list"></div>
+        </div>
+      </div>
+
+      <!-- ABA 3: CONFIGURAÇÕES DA LOJA -->
+      <div id="tabSettings" class="hidden">
+        <div class="admin-panel-box" style="max-width:680px;">
+          <div class="panel-box-header">
+            <div>
+              <h2>Configurações de Pagamento e Promoções</h2>
+              <p class="results-subtitle">Altere o desconto no Pix ou o parcelamento no cartão em tempo real, sem mexer no código.</p>
+            </div>
+          </div>
+
+          <form id="storeSettingsForm" class="checkout-form">
+            <label class="checkbox-row" style="padding:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);">
+              <input type="checkbox" id="settingPixEnabled" checked />
+              <span><strong>Ativar desconto automático no Pix</strong> (desmarque para cobrar o preço cheio no Pix)</span>
+            </label>
+
+            <div class="form-grid-2">
+              <div class="form-group">
+                <label for="settingPixPercent">Percentual de Desconto no Pix (%)</label>
+                <input type="number" id="settingPixPercent" min="0" max="50" step="0.5" value="5" required />
+              </div>
+
+              <div class="form-group">
+                <label for="settingMaxInstallments">Parcelas sem juros no Cartão</label>
+                <select id="settingMaxInstallments" class="admin-select" required>
+                  <option value="1">1x (à vista)</option>
+                  <option value="2">Até 2x sem juros</option>
+                  <option value="3" selected>Até 3x sem juros</option>
+                  <option value="4">Até 4x sem juros</option>
+                  <option value="5">Até 5x sem juros</option>
+                  <option value="6">Até 6x sem juros</option>
+                  <option value="7">Até 7x sem juros</option>
+                  <option value="8">Até 8x sem juros</option>
+                  <option value="9">Até 9x sem juros</option>
+                  <option value="10">Até 10x sem juros</option>
+                  <option value="11">Até 11x sem juros</option>
+                  <option value="12">Até 12x sem juros</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="settingsPreviewBox" class="shipping-dims-box">
+              <span class="dims-title">Pré-visualização na Vitrine (exemplo de produto de R$ 100,00)</span>
+              <p id="settingsPreviewText" style="margin-top:8px;font-size:0.9rem;color:#FFFFFF;"></p>
+            </div>
+
+            <button type="submit" id="btnSaveSettings" class="btn btn-primary btn-full">
+              Salvar Configurações da Loja
+            </button>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
