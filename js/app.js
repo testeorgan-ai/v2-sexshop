@@ -481,14 +481,18 @@ window.addToCart = function (productId) {
 
   const availableStock = Number(product.stock || 0);
   if (availableStock <= 0) {
-    alert("Este produto está esgotado no momento.");
+    window.cherryToast("Produto esgotado", "Este produto está indisponível no momento.", "warning");
     return;
   }
 
   const existing = state.cart.find((item) => String(item.id) === String(productId));
   if (existing) {
     if (existing.qty >= availableStock) {
-      alert(`Quantidade máxima disponível em estoque para "${product.name}": ${availableStock} un.`);
+      window.cherryToast(
+        "Limite de estoque",
+        `Quantidade máxima disponível para "${product.name}": ${availableStock} un.`,
+        "warning"
+      );
       openCartDrawer();
       return;
     }
@@ -520,7 +524,11 @@ window.changeQty = function (productId, delta) {
     const product = PRODUCTS.find((p) => String(p.id) === String(productId));
     const maxStock = product ? Number(product.stock || 0) : 99;
     if (item.qty + delta > maxStock) {
-      alert(`Estoque máximo disponível para "${item.name}": ${maxStock} un.`);
+      window.cherryToast(
+        "Limite de estoque",
+        `Estoque máximo disponível para "${item.name}": ${maxStock} un.`,
+        "warning"
+      );
       return;
     }
   }
@@ -895,7 +903,11 @@ async function startPaymentFlow(protocol, orderData) {
                 handlePaymentResult(protocol, result);
               })
               .catch((err) => {
-                alert(err.message || "Não foi possível processar o pagamento.");
+                window.cherryToast(
+                  "Pagamento não aprovado",
+                  err.message || "Não foi possível processar o pagamento.",
+                  "error"
+                );
                 reject();
               });
           });
@@ -977,7 +989,12 @@ function handlePaymentResult(protocol, result) {
       }
     }, 5000);
   } else {
-    alert(`Status do pagamento: ${result.status_detail || result.status}. Verifique os dados informados.`);
+    window.cherryToast(
+      "Verifique o pagamento",
+      `Status retornado: ${result.status_detail || result.status}. Confira os dados informados.`,
+      "warning",
+      7000
+    );
   }
 }
 
@@ -1155,19 +1172,19 @@ function bindEvents() {
     const checkoutCepRaw = document.getElementById("checkoutCep").value.replace(/\D/g, "");
 
     if (!isValidCPF(customer_cpf)) {
-      alert("CPF inválido. Verifique os números digitados.");
+      window.cherryToast("CPF inválido", "Verifique os números digitados e tente novamente.", "warning");
       document.getElementById("custCpf").focus();
       return;
     }
 
     if (customer_whatsapp.replace(/\D/g, "").length < 10) {
-      alert("Informe um número de WhatsApp válido com DDD.");
+      window.cherryToast("WhatsApp inválido", "Informe um número válido com DDD.", "warning");
       document.getElementById("custWhatsapp").focus();
       return;
     }
 
     if (checkoutCepRaw.length !== 8) {
-      alert("Informe um CEP válido com 8 dígitos.");
+      window.cherryToast("CEP inválido", "Informe um CEP válido com 8 dígitos.", "warning");
       document.getElementById("checkoutCep").focus();
       return;
     }
@@ -1177,7 +1194,11 @@ function bindEvents() {
       await handleCepCalculation();
       refreshCheckoutSummary();
       if (!state.shipping) {
-        alert("Não foi possível calcular o frete para este CEP. Verifique o número e tente novamente.");
+        window.cherryToast(
+          "Frete indisponível",
+          "Não foi possível calcular o frete para este CEP. Verifique o número e tente novamente.",
+          "warning"
+        );
         return;
       }
     }
@@ -1222,7 +1243,12 @@ function bindEvents() {
       await startPaymentFlow(orderResult.protocol, orderResult.order);
     } catch (err) {
       console.error(err);
-      alert("Erro ao iniciar pedido: " + (err.message || "Tente novamente."));
+      window.cherryToast(
+        "Erro ao iniciar pedido",
+        err.message || "Tente novamente em instantes.",
+        "error",
+        7000
+      );
     } finally {
       btn.disabled = false;
       btn.textContent = "Continuar para Pagamento Seguro →";

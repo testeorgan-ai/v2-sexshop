@@ -30,7 +30,11 @@ function isSafeImageUrl(url) {
 
 document.addEventListener("DOMContentLoaded", async () => {
   if (!window.supabaseClient) {
-    alert("Configure SUPABASE_URL e SUPABASE_ANON_KEY no arquivo js/config.js primeiro.");
+    window.cherryToast(
+      "Configuração pendente",
+      "Configure SUPABASE_URL e SUPABASE_ANON_KEY no arquivo js/config.js primeiro.",
+      "warning"
+    );
     return;
   }
 
@@ -219,6 +223,10 @@ function playNotificationSound() {
 }
 
 function showAdminToast(title, message, isPaid = false) {
+  if (typeof window.cherryToast === "function") {
+    window.cherryToast(title, message, isPaid ? "success" : "info", 7000);
+    return;
+  }
   const container = document.getElementById("adminToastContainer");
   if (!container) return;
 
@@ -406,14 +414,19 @@ async function handleSaveProduct(e) {
 
     resetProductForm();
     await loadAdminProducts();
-    alert("Produto salvo com sucesso na vitrine!");
+    window.cherryToast("Produto salvo!", "O produto já está atualizado na vitrine da loja.", "success");
   } catch (err) {
     // Se o upload subiu mas o banco falhou, limpa a imagem recém-enviada
     if (uploadedNewImageUrl) {
       await removeStorageImageByUrl(uploadedNewImageUrl);
     }
     console.error(err);
-    alert("Erro ao salvar produto: " + (err.message || "Verifique as permissões no Supabase."));
+    window.cherryToast(
+      "Erro ao salvar produto",
+      err.message || "Verifique as permissões no Supabase.",
+      "error",
+      7000
+    );
   } finally {
     btn.disabled = false;
     btn.textContent = "Salvar Produto na Loja";
@@ -513,17 +526,28 @@ window.editProduct = function (id) {
 };
 
 window.deleteProduct = async function (id) {
-  if (!confirm("Tem certeza que deseja excluir este produto permanentemente?")) return;
   const prod = adminProducts.find((item) => String(item.id) === String(id));
+  const confirmed = await window.cherryConfirm({
+    title: "Excluir produto?",
+    message: prod?.name
+      ? `Tem certeza que deseja excluir "${prod.name}" permanentemente da vitrine?`
+      : "Tem certeza que deseja excluir este produto permanentemente?",
+    confirmText: "Sim, excluir",
+    cancelText: "Cancelar",
+    danger: true
+  });
+  if (!confirmed) return;
+
   const { error } = await window.supabaseClient.from("products").delete().eq("id", id);
   if (error) {
-    alert("Erro ao excluir: " + error.message);
+    window.cherryToast("Erro ao excluir", error.message || "Não foi possível excluir o produto.", "error");
     return;
   }
   if (prod && prod.image_url) {
     await removeStorageImageByUrl(prod.image_url);
   }
   await loadAdminProducts();
+  window.cherryToast("Produto excluído", "O item foi removido do catálogo com sucesso.", "success");
 };
 
 function resetProductForm() {
@@ -714,7 +738,7 @@ window.notifyCustomerWhatsApp = function (orderId) {
 
   const fullPhone = normalizeWhatsAppPhone(order.customer_whatsapp);
   if (fullPhone.length < 12) {
-    alert("Este pedido não possui um número de WhatsApp válido.");
+    window.cherryToast("WhatsApp inválido", "Este pedido não possui um número de WhatsApp válido.", "warning");
     return;
   }
   const firstName = String(order.customer_name || "Cliente").trim().split(/\s+/)[0];
@@ -755,22 +779,31 @@ window.syncOrderPayment = async function (paymentId, protocol) {
     const data = await res.json();
 
     if (!res.ok) {
-      alert("Erro ao consultar Mercado Pago: " + (data.error || "Falha na consulta."));
+      window.cherryToast("Erro no Mercado Pago", data.error || "Falha na consulta.", "error");
       return;
     }
 
     if (data.status === "approved") {
       if (data.dbUpdated === false) {
-        alert("Pagamento está APROVADO no Mercado Pago, mas o servidor não conseguiu atualizar o Supabase: " + (data.dbError || "verifique SUPABASE_SERVICE_ROLE_KEY na Vercel."));
+        window.cherryToast(
+          "Aprovado no MP, mas não sincronizado",
+          data.dbError || "Verifique SUPABASE_SERVICE_ROLE_KEY na Vercel.",
+          "warning",
+          8000
+        );
       } else {
         showAdminToast("💰 Pagamento Sincronizado!", `Pedido ${protocol} atualizado para Pago.`, true);
         await loadAdminOrders(false);
       }
     } else {
-      alert(`Status atual no Mercado Pago: ${data.status} (${data.status_detail || "aguardando"}).`);
+      window.cherryToast(
+        "Status no Mercado Pago",
+        `${data.status} (${data.status_detail || "aguardando"}).`,
+        "info"
+      );
     }
   } catch (err) {
-    alert("Não foi possível consultar o pagamento agora.");
+    window.cherryToast("Falha de conexão", "Não foi possível consultar o pagamento agora.", "error");
   }
 };
 
@@ -791,7 +824,7 @@ window.updateOrder = async function (orderId) {
       .eq("id", orderId);
 
     if (error) {
-      alert("Erro ao atualizar pedido: " + error.message);
+      window.cherryToast("Erro ao atualizar pedido", error.message, "error");
       return;
     }
 
@@ -799,7 +832,7 @@ window.updateOrder = async function (orderId) {
     await loadAdminOrders(true);
   } catch (err) {
     console.error(err);
-    alert("Erro ao salvar atualização do pedido.");
+    window.cherryToast("Erro ao salvar", "Não foi possível salvar a atualização do pedido.", "error");
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -913,9 +946,11 @@ async function handleSaveStoreSettings(e) {
     );
   } catch (err) {
     console.error("Erro ao salvar store_settings:", err);
-    alert(
-      "Erro ao salvar configurações: " +
-        (err.message || "Verifique se a tabela store_settings já foi criada no Supabase.")
+    window.cherryToast(
+      "Erro ao salvar configurações",
+      err.message || "Verifique se a tabela store_settings e as permissões RLS foram configuradas no Supabase.",
+      "error",
+      7500
     );
   } finally {
     btn.disabled = false;

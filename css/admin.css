@@ -37,6 +37,7 @@
 
 .admin-nav-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
