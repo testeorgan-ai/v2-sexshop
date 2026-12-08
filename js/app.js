@@ -951,6 +951,7 @@ async function startPaymentFlow(protocol, orderData) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           protocol,
+          deviceId: window.MP_DEVICE_SESSION_ID || null,
           formData: {
             payment_method_id: "pix"
           }
@@ -1041,7 +1042,11 @@ async function startPaymentFlow(protocol, orderData) {
             fetch("/api/create-payment", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ protocol, formData })
+              body: JSON.stringify({
+                protocol,
+                deviceId: window.MP_DEVICE_SESSION_ID || null,
+                formData
+              })
             })
               .then(async (r) => {
                 const data = await r.json();
@@ -1080,9 +1085,57 @@ async function startPaymentFlow(protocol, orderData) {
   }
 }
 
+function getFriendlyMpStatusMessage(status, statusDetail) {
+  const map = {
+    cc_rejected_high_risk:
+      "Pagamento recusado pelo antifraude do Mercado Pago. Tente pagar via Pix ou utilize outro cartão.",
+    cc_rejected_insufficient_amount:
+      "Saldo ou limite insuficiente no cartão informado.",
+    cc_rejected_bad_filled_security_code:
+      "Código de segurança (CVV) inválido. Confira os dígitos atrás do cartão.",
+    cc_rejected_bad_filled_date:
+      "Data de validade do cartão inválida. Verifique mês e ano.",
+    cc_rejected_bad_filled_card_number:
+      "Número do cartão incorreto. Confira os dígitos e tente novamente.",
+    cc_rejected_bad_filled_other:
+      "Verifique os dados preenchidos do cartão e tente novamente.",
+    cc_rejected_call_for_authorize:
+      "Você precisa autorizar este pagamento junto ao banco emissor do cartão.",
+    cc_rejected_card_disabled:
+      "Cartão inativo ou bloqueado. Contate o banco ou utilize outro meio de pagamento.",
+    cc_rejected_duplicated_payment:
+      "Você já realizou um pagamento recente com este valor. Aguarde alguns instantes.",
+    cc_rejected_max_attempts:
+      "Limite de tentativas excedido neste cartão. Tente outro cartão ou pague via Pix.",
+    cc_rejected_blacklist:
+      "Pagamento não autorizado pelo emissor. Tente outro cartão ou pague via Pix.",
+    cc_rejected_other_reason:
+      "Cartão não autorizado pelo emissor. Tente outro cartão ou pague via Pix.",
+    pending_contingency:
+      "Pagamento em análise pelo Mercado Pago. Avisaremos pelo WhatsApp/e-mail assim que for aprovado.",
+    pending_review_manual:
+      "Pagamento em revisão de segurança pelo Mercado Pago. Avisaremos assim que for confirmado."
+  };
+
+  if (statusDetail && map[statusDetail]) {
+    return map[statusDetail];
+  }
+  return `Status retornado: ${statusDetail || status}. Confira os dados informados ou tente pagar via Pix.`;
+}
+
 function handlePaymentResult(protocol, result) {
   if (result.status === "approved") {
     showOrderConfirmed(protocol);
+    return;
+  }
+
+  if (result.status === "in_process") {
+    window.cherryToast(
+      "Pagamento em análise",
+      getFriendlyMpStatusMessage(result.status, result.status_detail),
+      "info",
+      8500
+    );
     return;
   }
 
@@ -1140,10 +1193,10 @@ function handlePaymentResult(protocol, result) {
     }, 5000);
   } else {
     window.cherryToast(
-      "Verifique o pagamento",
-      `Status retornado: ${result.status_detail || result.status}. Confira os dados informados.`,
+      "Pagamento não aprovado",
+      getFriendlyMpStatusMessage(result.status, result.status_detail),
       "warning",
-      7000
+      8000
     );
   }
 }

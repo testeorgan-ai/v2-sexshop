@@ -81,7 +81,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { protocol, formData } = req.body || {};
+    const { protocol, formData, deviceId } = req.body || {};
     const cleanProtocol = String(protocol || "").trim();
 
     if (!cleanProtocol || !formData) {
@@ -127,14 +127,85 @@ module.exports = async (req, res) => {
 
     const brickDocNumber = String(formData.payer?.identification?.number || "").replace(/\D/g, "");
     const orderDocNumber = String(order.customer_cpf || "").replace(/\D/g, "");
-    const cleanDoc = orderDocNumber || brickDocNumber;
+    // No cartão, prioriza o CPF/CNPJ do titular digitado no Payment Brick (melhora aprovação antifraude)
+    const cleanDoc = !isPixOrder
+      ? brickDocNumber || orderDocNumber
+      : orderDocNumber || brickDocNumber;
     const docType = cleanDoc.length === 14 ? "CNPJ" : "CPF";
 
-    const payerEmail = String(order.customer_email || formData.payer?.email || "").trim();
+    const payerEmail = String(
+      (!isPixOrder ? formData.payer?.email : null) || order.customer_email || formData.payer?.email || ""
+    ).trim();
     const amount = roundMoney(order.total);
 
     if (amount <= 0) {
       return res.status(400).json({ error: "Valor do pedido inválido." });
+    }
+
+    // Monta additional_info completo (itens, telefone, endereço e IP) para elevar score antifraude no MP
+    const rawPhoneDigits = String(order.customer_whatsapp || "").replace(/\D/g, "");
+    const phoneDigits =
+      rawPhoneDigits.startsWith("55") && rawPhoneDigits.length >= 12
+        ? rawPhoneDigits.slice(2)
+        : rawPhoneDigits;
+    const areaCode = phoneDigits.length >= 10 ? phoneDigits.slice(0, 2) : "";
+    const localPhone = phoneDigits.length >= 10 ? phoneDigits.slice(2) : "";
+
+    const addr = order.shipping_address || {};
+    const isPickup = order.shipping_service_id === "pickup" || Boolean(addr.pickup);
+    const cleanZip = String(order.shipping_cep || "").replace(/\D/g, "");
+    const streetNumberNum = parseInt(String(addr.number || "").replace(/\D/g, ""), 10);
+
+    const mpItems = Array.isArray(order.items)
+      ? order.items.map((item, idx) => ({
+          id: String(item.id || `item-${idx + 1}`),
+          title: String(item.name || "Produto").slice(0, 250),
+          description: String(item.name || "Produto").slice(0, 250),
+          category_id: "others",
+          quantity: Math.max(1, parseInt(item.qty || 1, 10)),
+          unit_price: roundMoney(item.price || 0)
+        }))
+      : [];
+
+    const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "")
+      .split(",")[0]
+      .trim();
+
+    const additionalInfo = {
+      items: mpItems,
+      payer: {
+        first_name: firstName,
+        last_name: lastName,
+        ...(areaCode && localPhone
+          ? { phone: { area_code: areaCode, number: localPhone } }
+          : {}),
+        ...(!isPickup && cleanZip.length === 8
+          ? {
+              address: {
+                zip_code: cleanZip,
+                street_name: String(addr.street || "").slice(0, 200),
+                ...(Number.isFinite(streetNumberNum) ? { street_number: streetNumberNum } : {})
+              }
+            }
+          : {})
+      }
+    };
+
+    if (clientIp && /^[0-9a-fA-F.:]+$/.test(clientIp)) {
+      additionalInfo.ip_address = clientIp;
+    }
+
+    if (!isPickup && cleanZip.length === 8) {
+      const cityParts = String(addr.city || "").split("-").map((s) => s.trim());
+      additionalInfo.shipments = {
+        receiver_address: {
+          zip_code: cleanZip,
+          street_name: String(addr.street || "").slice(0, 200),
+          ...(Number.isFinite(streetNumberNum) ? { street_number: streetNumberNum } : {}),
+          ...(cityParts[0] ? { city_name: cityParts[0] } : {}),
+          ...(cityParts[1] ? { state_name: cityParts[1] } : {})
+        }
+      };
     }
 
     const mpBody = {
@@ -142,6 +213,7 @@ module.exports = async (req, res) => {
       description: `Pedido ${cleanProtocol}`,
       payment_method_id: isPixOrder ? "pix" : requestedMethod,
       external_reference: cleanProtocol,
+      additional_info: additionalInfo,
       payer: {
         email: payerEmail,
         first_name: firstName,
@@ -189,13 +261,20 @@ module.exports = async (req, res) => {
       idempotencyKey = `${cleanProtocol}-card-${String(formData.token).slice(0, 48)}`;
     }
 
+    const mpHeaders = {
+      Authorization: `Bearer ${mpAccessToken}`,
+      "Content-Type": "application/json",
+      "X-Idempotency-Key": idempotencyKey
+    };
+
+    const cleanDeviceId = String(deviceId || "").trim().slice(0, 256);
+    if (cleanDeviceId) {
+      mpHeaders["X-meli-session-id"] = cleanDeviceId;
+    }
+
     const mpResponse = await fetch("https://api.mercadopago.com/v1/payments", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${mpAccessToken}`,
-        "Content-Type": "application/json",
-        "X-Idempotency-Key": idempotencyKey
-      },
+      headers: mpHeaders,
       body: JSON.stringify(mpBody)
     });
 
