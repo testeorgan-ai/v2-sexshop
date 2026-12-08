@@ -1,7 +1,9 @@
 let PRODUCTS = [];
 let STORE_SETTINGS = {
   pix_discount_percent: 5,
-  max_installments: 3
+  max_installments: 3,
+  pickup_enabled: true,
+  pickup_label: "Retirada no Local / A Combinar"
 };
 let paymentBrickController = null;
 let pixPollingInterval = null;
@@ -19,6 +21,7 @@ let state = {
       return [];
     }
   })(),
+  deliveryMode: "shipping",
   shipping: null,
   cepData: null,
   paymentMethod: "pix"
@@ -146,7 +149,7 @@ async function fetchStoreSettingsFromDatabase() {
   try {
     const { data, error } = await window.supabaseClient
       .from("store_settings")
-      .select("pix_discount_percent, max_installments")
+      .select("*")
       .eq("id", 1)
       .maybeSingle();
 
@@ -154,20 +157,75 @@ async function fetchStoreSettingsFromDatabase() {
 
     const rawPix = Number(data.pix_discount_percent);
     const rawInst = parseInt(data.max_installments, 10);
+    const pickupEnabled =
+      typeof data.pickup_enabled === "boolean" ? data.pickup_enabled : true;
+    const pickupLabel =
+      String(data.pickup_label || "").trim() || "Retirada no Local / A Combinar";
 
     STORE_SETTINGS = {
       pix_discount_percent: Number.isFinite(rawPix)
         ? Math.min(50, Math.max(0, Math.round(rawPix * 100) / 100))
         : 5,
-      max_installments: Number.isInteger(rawInst) ? Math.min(12, Math.max(1, rawInst)) : 3
+      max_installments: Number.isInteger(rawInst) ? Math.min(12, Math.max(1, rawInst)) : 3,
+      pickup_enabled: pickupEnabled,
+      pickup_label: pickupLabel
     };
   } catch (_) {}
+}
+
+function setDeliveryMode(mode) {
+  const nextMode = mode === "pickup" && STORE_SETTINGS.pickup_enabled ? "pickup" : "shipping";
+  state.deliveryMode = nextMode;
+
+  document.querySelectorAll('input[name="deliveryMode"]').forEach((r) => {
+    r.checked = r.value === nextMode;
+  });
+
+  const cepArea = document.getElementById("cepShippingArea");
+  const pickupBox = document.getElementById("pickupInfoBox");
+
+  if (nextMode === "pickup") {
+    if (cepArea) cepArea.classList.add("hidden");
+    if (pickupBox) {
+      pickupBox.innerHTML = `🤝 ${escapeHTML(STORE_SETTINGS.pickup_label)} — <strong>Frete Grátis</strong>. Combinamos a retirada pelo WhatsApp após o pagamento.`;
+      pickupBox.classList.remove("hidden");
+    }
+    state.shipping = {
+      id: "pickup",
+      name: STORE_SETTINGS.pickup_label,
+      price: 0,
+      days: "A combinar"
+    };
+  } else {
+    if (cepArea) cepArea.classList.remove("hidden");
+    if (pickupBox) pickupBox.classList.add("hidden");
+    if (state.shipping?.id === "pickup") {
+      state.shipping = null;
+      lastShippingCep = "";
+    }
+    const rawCep = (document.getElementById("cepInput")?.value || "").replace(/\D/g, "");
+    if (!state.shipping && rawCep.length === 8 && state.cart.length > 0) {
+      handleCepCalculation();
+    }
+  }
+
+  recalculateTotals();
 }
 
 function applyStoreSettingsUI() {
   const pixPct = Number(STORE_SETTINGS.pix_discount_percent || 0);
   const maxInst = Number(STORE_SETTINGS.max_installments || 3);
   const pctLabel = formatPercent(pixPct);
+
+  const deliveryToggle = document.getElementById("deliveryModeToggle");
+  if (deliveryToggle) {
+    deliveryToggle.classList.toggle("hidden", !STORE_SETTINGS.pickup_enabled);
+  }
+  if (!STORE_SETTINGS.pickup_enabled && state.deliveryMode === "pickup") {
+    setDeliveryMode("shipping");
+  } else if (state.deliveryMode === "pickup") {
+    setDeliveryMode("pickup");
+  }
 
   const trustBarPix = document.getElementById("trustBarPixLabel");
   if (trustBarPix) {
@@ -493,6 +551,16 @@ function closeProductModal() {
 }
 
 function invalidateShippingOnCartChange() {
+  if (state.deliveryMode === "pickup" && STORE_SETTINGS.pickup_enabled) {
+    state.shipping = {
+      id: "pickup",
+      name: STORE_SETTINGS.pickup_label,
+      price: 0,
+      days: "A combinar"
+    };
+    return;
+  }
+
   state.shipping = null;
   lastShippingCep = "";
   const optionsList = document.getElementById("shippingOptionsList");
@@ -637,7 +705,9 @@ function recalculateTotals() {
 
   document.getElementById("subtotalValue").textContent = formatBRL(subtotal);
   document.getElementById("shippingValue").textContent = state.shipping
-    ? `${state.shipping.name} (${formatBRL(shippingCost)})`
+    ? state.shipping.id === "pickup"
+      ? "Grátis (Retirada)"
+      : `${state.shipping.name} (${formatBRL(shippingCost)})`
     : "Informe o CEP";
 
   const discountRow = document.getElementById("pixDiscountRow");
@@ -754,9 +824,18 @@ async function handleCepCalculation() {
 function openCheckoutModal() {
   if (state.cart.length === 0) return;
 
-  if (!state.shipping) {
+  const isPickup = state.deliveryMode === "pickup" && STORE_SETTINGS.pickup_enabled;
+
+  if (isPickup) {
+    state.shipping = {
+      id: "pickup",
+      name: STORE_SETTINGS.pickup_label,
+      price: 0,
+      days: "A combinar"
+    };
+  } else if (!state.shipping) {
     const resultBox = document.getElementById("cepResultBox");
-    resultBox.textContent = "Informe seu CEP e clique em Calcular para escolher o frete antes de continuar.";
+    resultBox.textContent = "Informe seu CEP e clique em Calcular (ou selecione Retirar Grátis) antes de continuar.";
     resultBox.classList.remove("hidden");
     document.getElementById("cepInput").focus();
     return;
@@ -766,16 +845,54 @@ function openCheckoutModal() {
   clearPixPolling();
   refreshCheckoutSummary();
 
+  const addressFields = document.getElementById("checkoutAddressFields");
+  const pickupNotice = document.getElementById("checkoutPickupNotice");
+  const pickupLabel = document.getElementById("checkoutPickupLabel");
+  const step1Title = document.getElementById("checkoutStep1Title");
+  const step1Desc = document.getElementById("checkoutStep1Desc");
+  const requiredAddressIds = [
+    "checkoutCep",
+    "checkoutStreet",
+    "checkoutNumber",
+    "checkoutNeighborhood",
+    "checkoutCity"
+  ];
+
+  if (isPickup) {
+    if (addressFields) addressFields.classList.add("hidden");
+    if (pickupNotice) pickupNotice.classList.remove("hidden");
+    if (pickupLabel) pickupLabel.textContent = `🤝 ${STORE_SETTINGS.pickup_label} (Frete Grátis)`;
+    if (step1Title) step1Title.textContent = "Dados para Retirada Discreta";
+    if (step1Desc) {
+      step1Desc.textContent = "Informe seus dados para confirmação do pagamento e combinarmos a retirada pelo WhatsApp.";
+    }
+    requiredAddressIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.required = false;
+    });
+  } else {
+    if (addressFields) addressFields.classList.remove("hidden");
+    if (pickupNotice) pickupNotice.classList.add("hidden");
+    if (step1Title) step1Title.textContent = "Dados para Entrega Neutra";
+    if (step1Desc) {
+      step1Desc.textContent = "Preencha seu endereço. A caixa vai totalmente parda sem identificação da loja.";
+    }
+    requiredAddressIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.required = true;
+    });
+
+    if (state.cepData) {
+      document.getElementById("checkoutCep").value = state.cepData.cep || maskCEP(lastShippingCep);
+      document.getElementById("checkoutStreet").value = state.cepData.logradouro || "";
+      document.getElementById("checkoutNeighborhood").value = state.cepData.bairro || "";
+      document.getElementById("checkoutCity").value = `${state.cepData.localidade} - ${state.cepData.uf}`;
+    }
+  }
+
   document.getElementById("checkoutStep1").classList.remove("hidden");
   document.getElementById("checkoutStep2").classList.add("hidden");
   document.getElementById("checkoutSuccessView").classList.add("hidden");
-
-  if (state.cepData) {
-    document.getElementById("checkoutCep").value = state.cepData.cep || maskCEP(lastShippingCep);
-    document.getElementById("checkoutStreet").value = state.cepData.logradouro || "";
-    document.getElementById("checkoutNeighborhood").value = state.cepData.bairro || "";
-    document.getElementById("checkoutCity").value = `${state.cepData.localidade} - ${state.cepData.uf}`;
-  }
 
   document.getElementById("checkoutModal").classList.add("active");
 }
@@ -788,8 +905,9 @@ function refreshCheckoutSummary() {
   );
 
   if (state.shipping) {
+    const shipPriceText = state.shipping.id === "pickup" ? "Grátis" : formatBRL(shippingCost);
     lines.push(
-      `<div style="display:flex;justify-content:space-between;font-size:0.84rem;color:var(--text-muted);margin-bottom:4px;"><span>Frete (${escapeHTML(state.shipping.name)})</span><span>${formatBRL(shippingCost)}</span></div>`
+      `<div style="display:flex;justify-content:space-between;font-size:0.84rem;color:var(--text-muted);margin-bottom:4px;"><span>${state.shipping.id === "pickup" ? escapeHTML(state.shipping.name) : `Frete (${escapeHTML(state.shipping.name)})`}</span><span>${shipPriceText}</span></div>`
     );
   }
   if (discount > 0) {
@@ -1157,6 +1275,12 @@ function bindEvents() {
     refreshCheckoutSummary();
   });
 
+  document.querySelectorAll('input[name="deliveryMode"]').forEach((radio) => {
+    radio.addEventListener("change", (e) => {
+      setDeliveryMode(e.target.value);
+    });
+  });
+
   document.querySelectorAll('input[name="paymentMethod"]').forEach((radio) => {
     radio.addEventListener("change", (e) => {
       state.paymentMethod = e.target.value;
@@ -1201,6 +1325,7 @@ function bindEvents() {
     const customer_cpf = document.getElementById("custCpf").value.trim();
     const customer_whatsapp = document.getElementById("custWhatsapp").value.trim();
     const customer_email = document.getElementById("custEmail").value.trim();
+    const isPickup = state.deliveryMode === "pickup" && STORE_SETTINGS.pickup_enabled;
     const checkoutCepRaw = document.getElementById("checkoutCep").value.replace(/\D/g, "");
 
     if (!isValidCPF(customer_cpf)) {
@@ -1215,23 +1340,25 @@ function bindEvents() {
       return;
     }
 
-    if (checkoutCepRaw.length !== 8) {
-      window.cherryToast("CEP inválido", "Informe um CEP válido com 8 dígitos.", "warning");
-      document.getElementById("checkoutCep").focus();
-      return;
-    }
-
-    if (!state.shipping || checkoutCepRaw !== lastShippingCep) {
-      document.getElementById("cepInput").value = maskCEP(checkoutCepRaw);
-      await handleCepCalculation();
-      refreshCheckoutSummary();
-      if (!state.shipping) {
-        window.cherryToast(
-          "Frete indisponível",
-          "Não foi possível calcular o frete para este CEP. Verifique o número e tente novamente.",
-          "warning"
-        );
+    if (!isPickup) {
+      if (checkoutCepRaw.length !== 8) {
+        window.cherryToast("CEP inválido", "Informe um CEP válido com 8 dígitos.", "warning");
+        document.getElementById("checkoutCep").focus();
         return;
+      }
+
+      if (!state.shipping || state.shipping.id === "pickup" || checkoutCepRaw !== lastShippingCep) {
+        document.getElementById("cepInput").value = maskCEP(checkoutCepRaw);
+        await handleCepCalculation();
+        refreshCheckoutSummary();
+        if (!state.shipping) {
+          window.cherryToast(
+            "Frete indisponível",
+            "Não foi possível calcular o frete para este CEP. Verifique o número e tente novamente.",
+            "warning"
+          );
+          return;
+        }
       }
     }
 
@@ -1243,15 +1370,17 @@ function bindEvents() {
       customer_cpf,
       customer_whatsapp,
       customer_email,
-      shipping_cep: checkoutCepRaw,
-      shipping_address: {
-        street: document.getElementById("checkoutStreet").value.trim(),
-        number: document.getElementById("checkoutNumber").value.trim(),
-        comp: document.getElementById("checkoutComp").value.trim(),
-        neighborhood: document.getElementById("checkoutNeighborhood").value.trim(),
-        city: document.getElementById("checkoutCity").value.trim()
-      },
-      shipping_service_id: String(state.shipping.id),
+      shipping_cep: isPickup ? "" : checkoutCepRaw,
+      shipping_address: isPickup
+        ? { pickup: true }
+        : {
+            street: document.getElementById("checkoutStreet").value.trim(),
+            number: document.getElementById("checkoutNumber").value.trim(),
+            comp: document.getElementById("checkoutComp").value.trim(),
+            neighborhood: document.getElementById("checkoutNeighborhood").value.trim(),
+            city: document.getElementById("checkoutCity").value.trim()
+          },
+      shipping_service_id: isPickup ? "pickup" : String(state.shipping.id),
       payment_method: state.paymentMethod,
       items: state.cart.map((item) => ({
         id: item.id,

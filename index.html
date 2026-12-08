@@ -263,15 +263,32 @@
     <div id="cartItemsContainer" class="cart-items"></div>
 
     <div class="cart-footer">
-      <!-- CALCULADORA DE FRETE POR CEP -->
+      <!-- ENTREGA OU RETIRADA NO LOCAL -->
       <div class="shipping-box">
-        <label for="cepInput">Calcular Frete e Prazo (CEP):</label>
-        <div class="cep-input-row">
-          <input type="text" id="cepInput" placeholder="00000-000" maxlength="9" inputmode="numeric" />
-          <button id="btnCalcCep" type="button" class="btn btn-outline btn-sm">Calcular</button>
+        <div id="deliveryModeToggle" class="payment-pills" style="margin-bottom:10px;">
+          <label class="pay-pill">
+            <input type="radio" name="deliveryMode" value="shipping" checked />
+            <span>📦 Entrega (CEP)</span>
+          </label>
+          <label class="pay-pill">
+            <input type="radio" name="deliveryMode" value="pickup" />
+            <span>🤝 Retirar (Grátis)</span>
+          </label>
         </div>
-        <div id="cepResultBox" class="cep-result hidden"></div>
-        <div id="shippingOptionsList" class="shipping-options"></div>
+
+        <div id="cepShippingArea">
+          <label for="cepInput">Calcular Frete e Prazo (CEP):</label>
+          <div class="cep-input-row">
+            <input type="text" id="cepInput" placeholder="00000-000" maxlength="9" inputmode="numeric" />
+            <button id="btnCalcCep" type="button" class="btn btn-outline btn-sm">Calcular</button>
+          </div>
+          <div id="cepResultBox" class="cep-result hidden"></div>
+          <div id="shippingOptionsList" class="shipping-options"></div>
+        </div>
+
+        <div id="pickupInfoBox" class="cep-result hidden">
+          🤝 Retirada no Local / A Combinar — <strong>Frete Grátis</strong>. Combinamos o horário pelo WhatsApp após o pagamento.
+        </div>
       </div>
 
       <!-- FORMA DE PAGAMENTO -->
@@ -324,8 +341,8 @@
       <div id="checkoutStep1">
         <div class="checkout-header">
           <span class="hero-pill">ETAPA 1 DE 2 • ENVIO DISCRETO</span>
-          <h2>Dados para Entrega Neutra</h2>
-          <p>Preencha seu endereço. A caixa vai totalmente parda sem identificação da loja.</p>
+          <h2 id="checkoutStep1Title">Dados para Entrega Neutra</h2>
+          <p id="checkoutStep1Desc">Preencha seu endereço. A caixa vai totalmente parda sem identificação da loja.</p>
         </div>
 
         <form id="checkoutForm" class="checkout-form">
@@ -351,35 +368,42 @@
             </div>
           </div>
 
-          <div class="form-grid-3">
-            <div class="form-group">
-              <label for="checkoutCep">CEP *</label>
-              <input type="text" id="checkoutCep" required maxlength="9" placeholder="00000-000" />
-            </div>
-            <div class="form-group col-span-2">
-              <label for="checkoutStreet">Rua / Avenida *</label>
-              <input type="text" id="checkoutStreet" required placeholder="Logradouro" />
-            </div>
+          <div id="checkoutPickupNotice" class="cep-result hidden" style="margin-top:0;">
+            <strong id="checkoutPickupLabel">🤝 Retirada no Local / A Combinar (Frete Grátis)</strong><br />
+            Não precisa preencher endereço. Após a confirmação do pagamento, combinamos a retirada discreta diretamente pelo seu WhatsApp.
           </div>
 
-          <div class="form-grid-3">
-            <div class="form-group">
-              <label for="checkoutNumber">Número *</label>
-              <input type="text" id="checkoutNumber" required placeholder="123" />
+          <div id="checkoutAddressFields">
+            <div class="form-grid-3">
+              <div class="form-group">
+                <label for="checkoutCep">CEP *</label>
+                <input type="text" id="checkoutCep" required maxlength="9" placeholder="00000-000" />
+              </div>
+              <div class="form-group col-span-2">
+                <label for="checkoutStreet">Rua / Avenida *</label>
+                <input type="text" id="checkoutStreet" required placeholder="Logradouro" />
+              </div>
             </div>
-            <div class="form-group">
-              <label for="checkoutComp">Complemento</label>
-              <input type="text" id="checkoutComp" placeholder="Apto, Bloco..." />
-            </div>
-            <div class="form-group">
-              <label for="checkoutNeighborhood">Bairro *</label>
-              <input type="text" id="checkoutNeighborhood" required />
-            </div>
-          </div>
 
-          <div class="form-group">
-            <label for="checkoutCity">Cidade / UF *</label>
-            <input type="text" id="checkoutCity" required />
+            <div class="form-grid-3" style="margin-top:12px;">
+              <div class="form-group">
+                <label for="checkoutNumber">Número *</label>
+                <input type="text" id="checkoutNumber" required placeholder="123" />
+              </div>
+              <div class="form-group">
+                <label for="checkoutComp">Complemento</label>
+                <input type="text" id="checkoutComp" placeholder="Apto, Bloco..." />
+              </div>
+              <div class="form-group">
+                <label for="checkoutNeighborhood">Bairro *</label>
+                <input type="text" id="checkoutNeighborhood" required />
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-top:12px;">
+              <label for="checkoutCity">Cidade / UF *</label>
+              <input type="text" id="checkoutCity" required />
+            </div>
           </div>
 
           <div class="checkout-summary-box">

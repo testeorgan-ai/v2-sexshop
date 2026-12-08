@@ -2,7 +2,9 @@ const crypto = require("crypto");
 
 const DEFAULT_STORE_SETTINGS = {
   pix_discount_percent: 5,
-  max_installments: 3
+  max_installments: 3,
+  pickup_enabled: true,
+  pickup_label: "Retirada no Local / A Combinar"
 };
 
 function sanitizeStoreSettings(row) {
@@ -16,7 +18,15 @@ function sanitizeStoreSettings(row) {
     ? Math.min(12, Math.max(1, rawInst))
     : DEFAULT_STORE_SETTINGS.max_installments;
 
-  return { pix_discount_percent, max_installments };
+  const pickup_enabled =
+    typeof row?.pickup_enabled === "boolean"
+      ? row.pickup_enabled
+      : DEFAULT_STORE_SETTINGS.pickup_enabled;
+
+  const rawLabel = String(row?.pickup_label || "").trim().slice(0, 80);
+  const pickup_label = rawLabel || DEFAULT_STORE_SETTINGS.pickup_label;
+
+  return { pix_discount_percent, max_installments, pickup_enabled, pickup_label };
 }
 
 async function getStoreSettings() {
@@ -27,7 +37,7 @@ async function getStoreSettings() {
 
   try {
     const res = await fetch(
-      `${supabaseUrl}/rest/v1/store_settings?id=eq.1&select=pix_discount_percent,max_installments&limit=1`,
+      `${supabaseUrl}/rest/v1/store_settings?id=eq.1&select=*&limit=1`,
       {
         method: "GET",
         headers: buildSupabaseHeaders(serviceKey, false)

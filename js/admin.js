@@ -181,6 +181,13 @@ function bindAdminEvents() {
   if (settingMaxInstallments) {
     settingMaxInstallments.addEventListener("change", updateSettingsPreview);
   }
+  const settingPickupEnabled = document.getElementById("settingPickupEnabled");
+  const settingPickupLabel = document.getElementById("settingPickupLabel");
+  if (settingPickupEnabled && settingPickupLabel) {
+    settingPickupEnabled.addEventListener("change", () => {
+      settingPickupLabel.disabled = !settingPickupEnabled.checked;
+    });
+  }
 
   document.getElementById("adminProductsList").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-action]");
@@ -667,6 +674,12 @@ function renderAdminOrders() {
           ? `<button type="button" class="btn btn-outline btn-sm" data-action="sync-payment" data-payment-id="${safeMpId}" data-protocol="${safeProtocol}">🔄 Conferir no MP</button>`
           : "";
 
+      const isPickup = order.shipping_service_id === "pickup" || Boolean(addr.pickup);
+      const addressLineHTML = isPickup
+        ? `<p><strong>Entrega:</strong> 🤝 ${safeShippingMethod || "Retirada no Local"} (Frete Grátis — combinar no WhatsApp)</p>`
+        : `<p><strong>Endereço Discreto:</strong> ${safeStreet}, ${safeNumber}${safeComp} — ${safeNeighborhood}, ${safeCity} (CEP: ${safeCep})</p>
+           <p><strong>Frete Escolhido:</strong> ${safeShippingMethod} (${formatBRL(order.shipping_cost)})</p>`;
+
       return `
         <div class="order-card ${isPaid ? "order-paid-card" : ""}">
           <div class="order-card-top">
@@ -685,8 +698,7 @@ function renderAdminOrders() {
               <p><strong>Cliente:</strong> ${safeCustomerName} (CPF: ${safeCustomerCpf})</p>
               <p><strong>E-mail:</strong> ${safeCustomerEmail}</p>
               <p><strong>WhatsApp:</strong> ${whatsappHTML}</p>
-              <p><strong>Endereço Discreto:</strong> ${safeStreet}, ${safeNumber}${safeComp} — ${safeNeighborhood}, ${safeCity} (CEP: ${safeCep})</p>
-              <p><strong>Frete Escolhido:</strong> ${safeShippingMethod} (${formatBRL(order.shipping_cost)})</p>
+              ${addressLineHTML}
             </div>
             <div>
               <p><strong>Itens do Pedido:</strong></p>
@@ -745,14 +757,21 @@ window.notifyCustomerWhatsApp = function (orderId) {
   const status = document.getElementById(`status-${orderId}`)?.value || order.status;
   const tracking = (document.getElementById(`track-${orderId}`)?.value || order.tracking_code || "").trim();
 
+  const isPickup = order.shipping_service_id === "pickup" || Boolean(order.shipping_address?.pickup);
   let msg = "";
 
   if (status === "Pago") {
-    msg = `Olá, ${firstName}! Confirmamos o pagamento do seu pedido *${order.protocol}* (${formatBRL(order.total)}).\n\nEle já entrou em preparação com *embalagem 100% discreta* (caixa parda neutra). Assim que for postado, enviamos o código de rastreio por aqui!`;
+    msg = isPickup
+      ? `Olá, ${firstName}! Confirmamos o pagamento do seu pedido *${order.protocol}* (${formatBRL(order.total)}).\n\nEle já está sendo preparado em *embalagem 100% discreta*. Vamos combinar a retirada por aqui!`
+      : `Olá, ${firstName}! Confirmamos o pagamento do seu pedido *${order.protocol}* (${formatBRL(order.total)}).\n\nEle já entrou em preparação com *embalagem 100% discreta* (caixa parda neutra). Assim que for postado, enviamos o código de rastreio por aqui!`;
   } else if (status === "Em Separação") {
-    msg = `Olá, ${firstName}! Passando para avisar que o seu pedido *${order.protocol}* já está sendo separado e embalado com total sigilo.\n\nAssim que sair para entrega, te mandamos o código de rastreio por aqui.`;
+    msg = isPickup
+      ? `Olá, ${firstName}! Passando para avisar que o seu pedido *${order.protocol}* já está sendo separado em embalagem discreta. Logo te avisamos para combinar a retirada!`
+      : `Olá, ${firstName}! Passando para avisar que o seu pedido *${order.protocol}* já está sendo separado e embalado com total sigilo.\n\nAssim que sair para entrega, te mandamos o código de rastreio por aqui.`;
   } else if (status === "Enviado") {
-    msg = `Olá, ${firstName}! Ótima notícia: o seu pedido *${order.protocol}* já foi enviado em embalagem 100% discreta!`;
+    msg = isPickup
+      ? `Olá, ${firstName}! Ótima notícia: o seu pedido *${order.protocol}* já está prontinho em embalagem discreta para retirada/entrega combinada!`
+      : `Olá, ${firstName}! Ótima notícia: o seu pedido *${order.protocol}* já foi enviado em embalagem 100% discreta!`;
     if (tracking) {
       msg += `\n\n📦 *Código de rastreio:* ${tracking}\n🔎 *Acompanhe a entrega:* https://melhorrastreio.com.br/rastreio/${encodeURIComponent(tracking)}`;
     }
@@ -874,23 +893,35 @@ async function loadStoreSettings() {
   const enabledEl = document.getElementById("settingPixEnabled");
   const pctEl = document.getElementById("settingPixPercent");
   const instEl = document.getElementById("settingMaxInstallments");
+  const pickupEnabledEl = document.getElementById("settingPickupEnabled");
+  const pickupLabelEl = document.getElementById("settingPickupLabel");
   if (!enabledEl || !pctEl || !instEl) return;
 
   try {
     const { data, error } = await window.supabaseClient
       .from("store_settings")
-      .select("pix_discount_percent, max_installments")
+      .select("*")
       .eq("id", 1)
       .maybeSingle();
 
     if (!error && data) {
       const pct = Number(data.pix_discount_percent ?? 5);
       const maxInst = parseInt(data.max_installments ?? 3, 10);
+      const pickupEnabled =
+        typeof data.pickup_enabled === "boolean" ? data.pickup_enabled : true;
+      const pickupLabel =
+        String(data.pickup_label || "").trim() || "Retirada no Local / A Combinar";
 
       enabledEl.checked = pct > 0;
       pctEl.disabled = pct <= 0;
       pctEl.value = pct > 0 ? String(pct) : "0";
       instEl.value = String(Math.min(12, Math.max(1, Number.isInteger(maxInst) ? maxInst : 3)));
+
+      if (pickupEnabledEl) pickupEnabledEl.checked = pickupEnabled;
+      if (pickupLabelEl) {
+        pickupLabelEl.value = pickupLabel;
+        pickupLabelEl.disabled = !pickupEnabled;
+      }
     }
   } catch (err) {
     console.warn("Não foi possível carregar store_settings:", err);
@@ -904,6 +935,8 @@ async function handleSaveStoreSettings(e) {
   const enabledEl = document.getElementById("settingPixEnabled");
   const pctEl = document.getElementById("settingPixPercent");
   const instEl = document.getElementById("settingMaxInstallments");
+  const pickupEnabledEl = document.getElementById("settingPickupEnabled");
+  const pickupLabelEl = document.getElementById("settingPickupLabel");
   const btn = document.getElementById("btnSaveSettings");
 
   const rawPct = enabledEl.checked ? parseFloat(pctEl.value) : 0;
@@ -911,6 +944,9 @@ async function handleSaveStoreSettings(e) {
     ? Math.min(50, Math.max(0, Math.round(rawPct * 100) / 100))
     : 0;
   const max_installments = Math.min(12, Math.max(1, parseInt(instEl.value || "3", 10)));
+  const pickup_enabled = pickupEnabledEl ? pickupEnabledEl.checked : true;
+  const pickup_label =
+    String(pickupLabelEl?.value || "").trim().slice(0, 80) || "Retirada no Local / A Combinar";
 
   btn.disabled = true;
   btn.textContent = "Salvando configurações...";
@@ -924,6 +960,8 @@ async function handleSaveStoreSettings(e) {
             id: 1,
             pix_discount_percent,
             max_installments,
+            pickup_enabled,
+            pickup_label,
             updated_at: new Date().toISOString()
           }
         ],
@@ -935,13 +973,18 @@ async function handleSaveStoreSettings(e) {
     enabledEl.checked = pix_discount_percent > 0;
     pctEl.disabled = pix_discount_percent <= 0;
     pctEl.value = String(pix_discount_percent);
+    if (pickupLabelEl) pickupLabelEl.value = pickup_label;
     updateSettingsPreview();
+
+    const pixSummary =
+      pix_discount_percent > 0
+        ? `Pix ${pix_discount_percent}% OFF`
+        : "Pix sem desconto";
+    const pickupSummary = pickup_enabled ? "Retirada ativada" : "Retirada desativada";
 
     showAdminToast(
       "Configurações Salvas",
-      pix_discount_percent > 0
-        ? `Desconto Pix definido em ${pix_discount_percent}% e cartão em até ${max_installments}x.`
-        : `Desconto no Pix desativado (0%) e cartão em até ${max_installments}x.`,
+      `${pixSummary} • Cartão até ${max_installments}x • ${pickupSummary}.`,
       true
     );
   } catch (err) {

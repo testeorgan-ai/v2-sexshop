@@ -28,15 +28,25 @@ module.exports = async (req, res) => {
     const shipping_cep = String(body.shipping_cep || "").replace(/\D/g, "");
     const payment_method = body.payment_method === "card" ? "card" : body.payment_method === "pix" ? "pix" : null;
     const shipping_service_id = String(body.shipping_service_id || "").trim();
+    const isPickup = shipping_service_id === "pickup";
 
     const addr = body.shipping_address || {};
-    const shipping_address = {
-      street: String(addr.street || "").trim(),
-      number: String(addr.number || "").trim(),
-      comp: String(addr.comp || "").trim(),
-      neighborhood: String(addr.neighborhood || "").trim(),
-      city: String(addr.city || "").trim()
-    };
+    const shipping_address = isPickup
+      ? {
+          pickup: true,
+          street: "Retirada no Local",
+          number: "-",
+          comp: String(addr.comp || "").trim(),
+          neighborhood: "-",
+          city: "Retirada no Local"
+        }
+      : {
+          street: String(addr.street || "").trim(),
+          number: String(addr.number || "").trim(),
+          comp: String(addr.comp || "").trim(),
+          neighborhood: String(addr.neighborhood || "").trim(),
+          city: String(addr.city || "").trim()
+        };
 
     if (customer_name.length < 3) {
       return res.status(400).json({ error: "Informe seu nome completo." });
@@ -50,17 +60,19 @@ module.exports = async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer_email)) {
       return res.status(400).json({ error: "Informe um e-mail válido." });
     }
-    if (shipping_cep.length !== 8) {
-      return res.status(400).json({ error: "Informe um CEP válido com 8 dígitos." });
-    }
-    if (!shipping_address.street || !shipping_address.number || !shipping_address.neighborhood || !shipping_address.city) {
-      return res.status(400).json({ error: "Preencha todos os campos obrigatórios do endereço." });
+    if (!isPickup) {
+      if (shipping_cep.length !== 8) {
+        return res.status(400).json({ error: "Informe um CEP válido com 8 dígitos." });
+      }
+      if (!shipping_address.street || !shipping_address.number || !shipping_address.neighborhood || !shipping_address.city) {
+        return res.status(400).json({ error: "Preencha todos os campos obrigatórios do endereço." });
+      }
     }
     if (!payment_method) {
       return res.status(400).json({ error: "Forma de pagamento inválida." });
     }
     if (!shipping_service_id) {
-      return res.status(400).json({ error: "Calcule e selecione uma opção de frete antes de finalizar." });
+      return res.status(400).json({ error: "Escolha retirada no local ou calcule o frete antes de finalizar." });
     }
 
     const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -124,18 +136,31 @@ module.exports = async (req, res) => {
       });
     }
 
-    const [shippingCalc, storeSettings] = await Promise.all([
-      calculateShippingOptions(shipping_cep, verifiedItems),
-      getStoreSettings()
-    ]);
-    const selectedShipping = (shippingCalc.options || []).find(
-      (opt) => String(opt.id) === shipping_service_id
-    );
+    const storeSettings = await getStoreSettings();
+    let selectedShipping = null;
 
-    if (!selectedShipping) {
-      return res.status(400).json({
-        error: "Opção de frete inválida ou desatualizada para este CEP/carrinho. Recalcule o frete."
-      });
+    if (isPickup) {
+      if (!storeSettings.pickup_enabled) {
+        return res.status(400).json({
+          error: "A opção de retirada no local não está disponível no momento. Informe seu CEP para calcular o frete."
+        });
+      }
+      selectedShipping = {
+        id: "pickup",
+        name: storeSettings.pickup_label || "Retirada no Local / A Combinar",
+        price: 0
+      };
+    } else {
+      const shippingCalc = await calculateShippingOptions(shipping_cep, verifiedItems);
+      selectedShipping = (shippingCalc.options || []).find(
+        (opt) => String(opt.id) === shipping_service_id
+      );
+
+      if (!selectedShipping) {
+        return res.status(400).json({
+          error: "Opção de frete inválida ou desatualizada para este CEP/carrinho. Recalcule o frete."
+        });
+      }
     }
 
     const subtotal = roundMoney(verifiedItems.reduce((sum, item) => sum + item.price * item.qty, 0));
@@ -152,7 +177,7 @@ module.exports = async (req, res) => {
     }
 
     const protocol = generateOrderProtocol();
-    const formattedCep = `${shipping_cep.slice(0, 5)}-${shipping_cep.slice(5)}`;
+    const formattedCep = isPickup ? "Retirada" : `${shipping_cep.slice(0, 5)}-${shipping_cep.slice(5)}`;
 
     const orderPayload = {
       protocol,

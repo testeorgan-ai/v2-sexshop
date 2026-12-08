@@ -1,4 +1,5 @@
 database/
+docs/
 .vscode/
 .env
 .env.*

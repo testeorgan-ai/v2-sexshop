@@ -281,6 +281,16 @@
               <p id="settingsPreviewText" style="margin-top:8px;font-size:0.9rem;color:#FFFFFF;"></p>
             </div>
 
+            <label class="checkbox-row" style="padding:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border-subtle);border-radius:var(--radius-sm);">
+              <input type="checkbox" id="settingPickupEnabled" checked />
+              <span><strong>Permitir Retirada no Local / A Combinar (Frete Grátis)</strong></span>
+            </label>
+
+            <div class="form-group">
+              <label for="settingPickupLabel">Texto da Opção de Retirada (exibido na sacola e checkout)</label>
+              <input type="text" id="settingPickupLabel" maxlength="80" value="Retirada no Local / A Combinar" placeholder="Ex: Retirar em Mongaguá / Combinar no WhatsApp" />
+            </div>
+
             <button type="submit" id="btnSaveSettings" class="btn btn-primary btn-full">
               Salvar Configurações da Loja
             </button>

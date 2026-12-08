@@ -147,11 +147,19 @@ create table if not exists public.store_settings (
     check (pix_discount_percent >= 0 and pix_discount_percent <= 50),
   max_installments integer not null default 3
     check (max_installments >= 1 and max_installments <= 12),
+  pickup_enabled boolean not null default true,
+  pickup_label text not null default 'Retirada no Local / A Combinar',
   updated_at timestamptz not null default now()
 );
 
-insert into public.store_settings (id, pix_discount_percent, max_installments)
-values (1, 5, 3)
+alter table public.store_settings
+  add column if not exists pickup_enabled boolean not null default true;
+
+alter table public.store_settings
+  add column if not exists pickup_label text not null default 'Retirada no Local / A Combinar';
+
+insert into public.store_settings (id, pix_discount_percent, max_installments, pickup_enabled, pickup_label)
+values (1, 5, 3, true, 'Retirada no Local / A Combinar')
 on conflict (id) do nothing;
 
 drop trigger if exists trg_store_settings_updated_at on public.store_settings;
