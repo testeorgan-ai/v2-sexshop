@@ -93,7 +93,7 @@ module.exports = async (req, res) => {
 
     const idsList = Array.from(qtyById.keys());
     const prodRes = await fetch(
-      `${supabaseUrl}/rest/v1/products?id=in.(${idsList.join(",")})&active=eq.true&select=id,name,price,stock,weight_kg,width_cm,height_cm,length_cm`,
+      `${supabaseUrl}/rest/v1/products?id=in.(${idsList.join(",")})&active=eq.true&select=id,name,short_desc,image_url,price,stock,weight_kg,width_cm,height_cm,length_cm`,
       {
         method: "GET",
         headers: buildSupabaseHeaders(serviceKey, false)
@@ -127,6 +127,8 @@ module.exports = async (req, res) => {
       verifiedItems.push({
         id: prod.id,
         name: prod.name,
+        short_desc: prod.short_desc || "",
+        image_url: prod.image_url || null,
         price: roundMoney(prod.price),
         weight_kg: Number(prod.weight_kg || 0.25),
         width_cm: Number(prod.width_cm || 15),

@@ -9,6 +9,49 @@ const {
   markOrderAsPaidAndDecrementStock
 } = require("./_lib/utils");
 
+const UF_TO_STATE = {
+  AC: "Acre",
+  AL: "Alagoas",
+  AP: "Amapá",
+  AM: "Amazonas",
+  BA: "Bahia",
+  CE: "Ceará",
+  DF: "Distrito Federal",
+  ES: "Espírito Santo",
+  GO: "Goiás",
+  MA: "Maranhão",
+  MT: "Mato Grosso",
+  MS: "Mato Grosso do Sul",
+  MG: "Minas Gerais",
+  PA: "Pará",
+  PB: "Paraíba",
+  PR: "Paraná",
+  PE: "Pernambuco",
+  PI: "Piauí",
+  RJ: "Rio de Janeiro",
+  RN: "Rio Grande do Norte",
+  RS: "Rio Grande do Sul",
+  RO: "Rondônia",
+  RR: "Roraima",
+  SC: "Santa Catarina",
+  SP: "São Paulo",
+  SE: "Sergipe",
+  TO: "Tocantins"
+};
+
+function sanitizeStatementDescriptor(raw) {
+  const cleaned = String(raw || "CHERRY LOJA")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9 ]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase()
+    .slice(0, 13)
+    .trim();
+  return cleaned || "CHERRY LOJA";
+}
+
 module.exports = async (req, res) => {
   const mpAccessToken = getCleanMpToken();
 
@@ -157,14 +200,20 @@ module.exports = async (req, res) => {
     const streetNumberNum = parseInt(String(addr.number || "").replace(/\D/g, ""), 10);
 
     const mpItems = Array.isArray(order.items)
-      ? order.items.map((item, idx) => ({
-          id: String(item.id || `item-${idx + 1}`),
-          title: String(item.name || "Produto").slice(0, 250),
-          description: String(item.name || "Produto").slice(0, 250),
-          category_id: "others",
-          quantity: Math.max(1, parseInt(item.qty || 1, 10)),
-          unit_price: roundMoney(item.price || 0)
-        }))
+      ? order.items.map((item, idx) => {
+          const itemObj = {
+            id: String(item.id || `item-${idx + 1}`),
+            title: String(item.name || "Produto").slice(0, 250),
+            description: String(item.short_desc || item.name || "Produto").slice(0, 250),
+            category_id: "others",
+            quantity: Math.max(1, parseInt(item.qty || 1, 10)),
+            unit_price: roundMoney(item.price || 0)
+          };
+          if (typeof item.image_url === "string" && /^https?:\/\//i.test(item.image_url.trim())) {
+            itemObj.picture_url = item.image_url.trim();
+          }
+          return itemObj;
+        })
       : [];
 
     const clientIp = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "")
@@ -195,15 +244,23 @@ module.exports = async (req, res) => {
       additionalInfo.ip_address = clientIp;
     }
 
-    if (!isPickup && cleanZip.length === 8) {
-      const cityParts = String(addr.city || "").split("-").map((s) => s.trim());
+    if (isPickup) {
       additionalInfo.shipments = {
+        local_pickup: true
+      };
+    } else if (cleanZip.length === 8) {
+      const cityParts = String(addr.city || "").split("-").map((s) => s.trim());
+      const ufKey = String(cityParts[1] || "").toUpperCase();
+      const stateName = UF_TO_STATE[ufKey] || cityParts[1] || "";
+
+      additionalInfo.shipments = {
+        local_pickup: false,
         receiver_address: {
           zip_code: cleanZip,
           street_name: String(addr.street || "").slice(0, 200),
           ...(Number.isFinite(streetNumberNum) ? { street_number: streetNumberNum } : {}),
           ...(cityParts[0] ? { city_name: cityParts[0] } : {}),
-          ...(cityParts[1] ? { state_name: cityParts[1] } : {})
+          ...(stateName ? { state_name: stateName } : {})
         }
       };
     }
@@ -253,7 +310,9 @@ module.exports = async (req, res) => {
       }
 
       if (!isSandbox) {
-        mpBody.statement_descriptor = cleanEnv(process.env.MP_STATEMENT_DESCRIPTOR) || "CHERRY COMERCIO";
+        mpBody.statement_descriptor = sanitizeStatementDescriptor(
+          cleanEnv(process.env.MP_STATEMENT_DESCRIPTOR) || "CHERRY LOJA"
+        );
       }
 
       // Chave determinística por token de cartão: retentativa de rede não duplica cobrança,
