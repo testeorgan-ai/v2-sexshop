@@ -434,6 +434,8 @@ function renderCatalog() {
   const pixPct = Number(STORE_SETTINGS.pix_discount_percent || 0);
   const maxInst = Number(STORE_SETTINGS.max_installments || 3);
 
+  const allowedTagColors = ["pink", "emerald", "amber", "crimson", "gold", "purple", "cyan"];
+
   grid.innerHTML = filtered
     .map((product) => {
       const pixPrice = product.price * (1 - pixPct / 100);
@@ -442,7 +444,14 @@ function renderCatalog() {
       const safeId = escapeHTML(product.id);
       const safeName = escapeHTML(product.name);
       const safeCategory = escapeHTML(product.category);
-      const safeTag = escapeHTML(outOfStock ? "Esgotado" : (product.tag || "Destaque"));
+      const rawTag = String(product.tag || "").trim();
+      const rawTagColor = String(product.specs?._tag_color || "pink");
+      const safeTagColor = allowedTagColors.includes(rawTagColor) ? rawTagColor : "pink";
+      const tagBadgeHTML = outOfStock
+        ? `<span class="product-tag product-tag--out">Esgotado</span>`
+        : rawTag
+          ? `<span class="product-tag product-tag--${safeTagColor}">${escapeHTML(rawTag)}</span>`
+          : "";
       const safeShortDesc = escapeHTML(product.short_desc || "");
       const hasPhoto = isSafeImageUrl(product.image_url);
       const visualContent = hasPhoto
@@ -464,7 +473,7 @@ function renderCatalog() {
       return `
         <article class="product-card">
           <div class="product-visual ${hasPhoto ? "has-photo" : ""}" data-action="detail" data-id="${safeId}">
-            <span class="product-tag">${safeTag}</span>
+            ${tagBadgeHTML}
             ${visualContent}
             <span class="product-discreet-pill">📦 Envio Discreto</span>
           </div>
@@ -500,6 +509,7 @@ window.openProductDetail = function (productId) {
   const pixPrice = product.price * (1 - pixPct / 100);
   const specsObj = product.specs || {};
   const specsHTML = Object.entries(specsObj)
+    .filter(([key]) => !key.startsWith("_"))
     .map(([key, val]) => `<li><strong>${escapeHTML(key.toUpperCase())}:</strong> ${escapeHTML(val)}</li>`)
     .join("");
 
@@ -526,13 +536,13 @@ window.openProductDetail = function (productId) {
 
   document.getElementById("productModalBody").innerHTML = `
     <div class="detail-grid">
-      <div class="detail-visual-box" style="${hasPhoto ? "padding:0;overflow:hidden;" : ""}">
+      <div class="detail-visual-box ${hasPhoto ? "has-photo" : ""}">
         ${visualContent}
       </div>
       <div>
         <span class="hero-pill">${safeCategory}</span>
         <h2 style="font-family: var(--font-heading); font-size: 1.3rem; margin-bottom: 10px;">${safeName}</h2>
-        <p style="color: var(--text-muted); font-size: 0.9rem;">${safeDesc}</p>
+        <p style="color: var(--text-muted); font-size: 0.9rem; white-space: pre-line; line-height: 1.6;">${safeDesc}</p>
         ${specsHTML ? `<ul class="detail-specs">${specsHTML}</ul>` : ""}
         <div class="price-pix" style="margin-top:14px; margin-bottom: 4px;">${detailMainPriceHTML}</div>
         <div class="price-installments" style="margin-bottom: 16px;">${detailInstallmentHTML}</div>
@@ -544,6 +554,8 @@ window.openProductDetail = function (productId) {
   `;
 
   document.getElementById("productModal").classList.add("active");
+  const card = document.querySelector("#productModal .product-detail-modal");
+  if (card) card.scrollTop = 0;
 };
 
 function closeProductModal() {

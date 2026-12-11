@@ -102,20 +102,52 @@
                 <input type="text" id="prodName" required placeholder="Ex: Gel Térmico Cherry Kiss 50ml" />
               </div>
 
-              <div class="form-grid-2">
-                <div class="form-group">
-                  <label for="prodCategory">Categoria *</label>
-                  <select id="prodCategory" class="admin-select" required>
-                    <option value="Cosméticos">Cosméticos</option>
-                    <option value="Vibradores">Vibradores</option>
-                    <option value="Casais">Casais</option>
-                    <option value="Lingeries">Lingeries</option>
-                    <option value="Acessórios">Acessórios</option>
-                  </select>
+              <div class="form-group">
+                <label for="prodCategory">Categoria *</label>
+                <select id="prodCategory" class="admin-select" required>
+                  <option value="Cosméticos">Cosméticos</option>
+                  <option value="Vibradores">Vibradores</option>
+                  <option value="Casais">Casais</option>
+                  <option value="Lingeries">Lingeries</option>
+                  <option value="Acessórios">Acessórios</option>
+                </select>
+              </div>
+
+              <div class="shipping-dims-box">
+                <span class="dims-title">🏷️ Selo no Card do Produto (opcional — deixe vazio para não exibir)</span>
+                <div class="form-grid-2" style="margin-top:8px;">
+                  <div class="form-group">
+                    <label for="prodTag">Texto do Selo</label>
+                    <input type="text" id="prodTag" value="" maxlength="28" placeholder="Ex: Novidade, Acabando... ou vazio" />
+                  </div>
+                  <div class="form-group">
+                    <label for="prodTagColor">Cor do Selo</label>
+                    <select id="prodTagColor" class="admin-select">
+                      <option value="pink">Rosa Neon (Destaque)</option>
+                      <option value="emerald">Verde Esmeralda (Novidade)</option>
+                      <option value="amber">Laranja / Âmbar (Acabando)</option>
+                      <option value="crimson">Vermelho Cereja (Promoção)</option>
+                      <option value="gold">Dourado (Mais Vendido)</option>
+                      <option value="purple">Roxo Luxo (Exclusivo)</option>
+                      <option value="cyan">Azul Turquesa (Especial)</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="form-group">
-                  <label for="prodTag">Selo de Destaque</label>
-                  <input type="text" id="prodTag" value="Destaque" placeholder="Ex: Mais Vendido, Silencioso" />
+
+                <div class="tag-presets-row" id="tagPresetsRow">
+                  <button type="button" class="tag-preset-btn" data-tag="" data-color="pink">✕ Sem selo</button>
+                  <button type="button" class="tag-preset-btn" data-tag="Destaque" data-color="pink">Destaque</button>
+                  <button type="button" class="tag-preset-btn" data-tag="Novidade" data-color="emerald">Novidade</button>
+                  <button type="button" class="tag-preset-btn" data-tag="Acabando" data-color="amber">Acabando</button>
+                  <button type="button" class="tag-preset-btn" data-tag="Promoção" data-color="crimson">Promoção</button>
+                  <button type="button" class="tag-preset-btn" data-tag="Mais Vendido" data-color="gold">Mais Vendido</button>
+                  <button type="button" class="tag-preset-btn" data-tag="Exclusivo" data-color="purple">Exclusivo</button>
+                </div>
+
+                <div class="tag-preview-row">
+                  <span>Prévia:</span>
+                  <span id="tagLivePreview" class="product-tag product-tag--pink hidden"></span>
+                  <span id="tagEmptyHint">Sem selo (foto limpa)</span>
                 </div>
               </div>
 

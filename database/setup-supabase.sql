@@ -54,7 +54,7 @@ create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   category text not null,
-  tag text default 'Destaque',
+  tag text,
   price numeric(10,2) not null check (price >= 0),
   stock integer not null default 0 check (stock >= 0),
   weight_kg numeric(8,3) not null default 0.250 check (weight_kg > 0),

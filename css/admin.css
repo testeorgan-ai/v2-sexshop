@@ -165,6 +165,45 @@
   color: var(--neon-pink);
 }
 
+.tag-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.tag-preset-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-light);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.tag-preset-btn:hover {
+  border-color: var(--neon-pink);
+  color: #FFFFFF;
+  background: rgba(255, 30, 138, 0.14);
+}
+
+.tag-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.tag-preview-row .product-tag {
+  position: static;
+  display: inline-block;
+}
+
 .image-preview-box {
   margin-top: 10px;
   width: 110px;

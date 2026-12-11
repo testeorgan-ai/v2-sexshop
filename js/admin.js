@@ -156,6 +156,22 @@ function bindAdminEvents() {
   document.getElementById("btnCancelEdit").addEventListener("click", resetProductForm);
   document.getElementById("orderStatusFilter").addEventListener("change", renderAdminOrders);
 
+  const prodTagInput = document.getElementById("prodTag");
+  const prodTagColorSelect = document.getElementById("prodTagColor");
+  const tagPresetsRow = document.getElementById("tagPresetsRow");
+  if (prodTagInput) prodTagInput.addEventListener("input", updateTagPreview);
+  if (prodTagColorSelect) prodTagColorSelect.addEventListener("change", updateTagPreview);
+  if (tagPresetsRow) {
+    tagPresetsRow.addEventListener("click", (e) => {
+      const btn = e.target.closest(".tag-preset-btn");
+      if (!btn) return;
+      if (prodTagInput) prodTagInput.value = btn.dataset.tag || "";
+      if (prodTagColorSelect && btn.dataset.color) prodTagColorSelect.value = btn.dataset.color;
+      updateTagPreview();
+    });
+  }
+  updateTagPreview();
+
   const settingsForm = document.getElementById("storeSettingsForm");
   if (settingsForm) {
     settingsForm.addEventListener("submit", handleSaveStoreSettings);
@@ -343,6 +359,29 @@ async function removeStorageImageByUrl(publicUrl) {
   }
 }
 
+const ALLOWED_TAG_COLORS = ["pink", "emerald", "amber", "crimson", "gold", "purple", "cyan"];
+
+function updateTagPreview() {
+  const tagInput = document.getElementById("prodTag");
+  const colorSelect = document.getElementById("prodTagColor");
+  const previewEl = document.getElementById("tagLivePreview");
+  const emptyHint = document.getElementById("tagEmptyHint");
+  if (!tagInput || !colorSelect || !previewEl || !emptyHint) return;
+
+  const text = tagInput.value.trim();
+  const color = ALLOWED_TAG_COLORS.includes(colorSelect.value) ? colorSelect.value : "pink";
+
+  if (!text) {
+    previewEl.classList.add("hidden");
+    emptyHint.classList.remove("hidden");
+  } else {
+    previewEl.textContent = text;
+    previewEl.className = `product-tag product-tag--${color}`;
+    previewEl.classList.remove("hidden");
+    emptyHint.classList.add("hidden");
+  }
+}
+
 async function handleSaveProduct(e) {
   e.preventDefault();
   const btn = document.getElementById("btnSaveProduct");
@@ -384,10 +423,17 @@ async function handleSaveProduct(e) {
     if (pow) specs["Alimentação / Vol."] = pow;
     if (ext) specs["Detalhes"] = ext;
 
+    const rawTag = document.getElementById("prodTag").value.trim();
+    const rawColor = document.getElementById("prodTagColor")?.value || "pink";
+    const safeTagColor = ALLOWED_TAG_COLORS.includes(rawColor) ? rawColor : "pink";
+    if (rawTag) {
+      specs._tag_color = safeTagColor;
+    }
+
     const payload = {
       name: document.getElementById("prodName").value.trim(),
       category: document.getElementById("prodCategory").value,
-      tag: document.getElementById("prodTag").value.trim() || "Destaque",
+      tag: rawTag || null,
       price: parseFloat(document.getElementById("prodPrice").value),
       stock: parseInt(document.getElementById("prodStock").value, 10),
       weight_kg: parseFloat(document.getElementById("prodWeight").value),
@@ -522,6 +568,12 @@ window.editProduct = function (id) {
   document.getElementById("specPower").value = specs["Alimentação / Vol."] || specs["Alimentação"] || specs["Volume"] || "";
   document.getElementById("specExtra").value = specs["Detalhes"] || specs["Resistência"] || specs["Indicação"] || "";
 
+  const colorSelect = document.getElementById("prodTagColor");
+  if (colorSelect) {
+    colorSelect.value = ALLOWED_TAG_COLORS.includes(specs._tag_color) ? specs._tag_color : "pink";
+  }
+  updateTagPreview();
+
   if (p.image_url) {
     document.getElementById("imagePreviewImg").src = p.image_url;
     document.getElementById("imagePreviewBox").classList.remove("hidden");
@@ -561,9 +613,13 @@ function resetProductForm() {
   document.getElementById("productForm").reset();
   document.getElementById("prodId").value = "";
   document.getElementById("prodExistingImage").value = "";
+  document.getElementById("prodTag").value = "";
+  const colorSelect = document.getElementById("prodTagColor");
+  if (colorSelect) colorSelect.value = "pink";
   document.getElementById("formProductTitle").textContent = "Cadastrar Novo Produto";
   document.getElementById("btnCancelEdit").classList.add("hidden");
   document.getElementById("imagePreviewBox").classList.add("hidden");
+  updateTagPreview();
 }
 
 // GESTÃO DE PEDIDOS + DETECÇÃO AUTOMÁTICA
