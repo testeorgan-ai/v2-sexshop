@@ -164,5 +164,95 @@
       btnConfirm.focus();
     });
   };
+
+  window.cherryPrompt = function ({
+    title = "Editar valor",
+    message = "",
+    defaultValue = "",
+    placeholder = "",
+    confirmText = "Salvar",
+    cancelText = "Cancelar",
+    maxLength = 60
+  } = {}) {
+    return new Promise((resolve) => {
+      const existing = document.getElementById("cherryPromptModal");
+      if (existing) existing.remove();
+
+      const backdrop = document.createElement("div");
+      backdrop.id = "cherryPromptModal";
+      backdrop.className = "modal-backdrop active cherry-confirm-backdrop";
+      backdrop.setAttribute("role", "dialog");
+      backdrop.setAttribute("aria-modal", "true");
+
+      const card = document.createElement("div");
+      card.className = "modal-card cherry-confirm-card";
+
+      const badge = document.createElement("div");
+      badge.className = "cherry-confirm-badge";
+      badge.textContent = "🍒";
+
+      const heading = document.createElement("h3");
+      heading.className = "cherry-confirm-title";
+      heading.textContent = title;
+
+      const text = document.createElement("p");
+      text.className = "cherry-confirm-message";
+      text.textContent = message;
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "cherry-prompt-input";
+      input.value = String(defaultValue || "");
+      input.placeholder = String(placeholder || "");
+      input.maxLength = maxLength;
+
+      const actions = document.createElement("div");
+      actions.className = "cherry-confirm-actions";
+
+      const btnCancel = document.createElement("button");
+      btnCancel.type = "button";
+      btnCancel.className = "btn btn-ghost";
+      btnCancel.textContent = cancelText;
+
+      const btnConfirm = document.createElement("button");
+      btnConfirm.type = "button";
+      btnConfirm.className = "btn btn-primary";
+      btnConfirm.textContent = confirmText;
+
+      actions.appendChild(btnCancel);
+      actions.appendChild(btnConfirm);
+
+      card.appendChild(badge);
+      card.appendChild(heading);
+      if (message) card.appendChild(text);
+      card.appendChild(input);
+      card.appendChild(actions);
+      backdrop.appendChild(card);
+      document.body.appendChild(backdrop);
+
+      const close = (result) => {
+        document.removeEventListener("keydown", onKeyDown);
+        backdrop.remove();
+        resolve(result);
+      };
+
+      const onKeyDown = (e) => {
+        if (e.key === "Escape") close(null);
+        if (e.key === "Enter") {
+          e.preventDefault();
+          close(input.value);
+        }
+      };
+
+      btnCancel.addEventListener("click", () => close(null));
+      btnConfirm.addEventListener("click", () => close(input.value));
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) close(null);
+      });
+      document.addEventListener("keydown", onKeyDown);
+      input.focus();
+      input.select();
+    });
+  };
 })();
 

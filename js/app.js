@@ -290,8 +290,61 @@ async function fetchProductsFromDatabase() {
     stock: Number(item.stock || 0)
   }));
 
+  renderCategoryNav();
   syncCartWithCatalog();
   renderCatalog();
+}
+
+const DEFAULT_CATEGORY_ORDER = ["Cosméticos", "Vibradores", "Casais", "Lingeries", "Acessórios"];
+const CATEGORY_DISPLAY_LABELS = {
+  Cosméticos: "Cosméticos & Géis",
+  Casais: "Para Casais"
+};
+
+function renderCategoryNav() {
+  const nav = document.getElementById("categoryNav");
+  if (!nav) return;
+
+  const activeSet = new Map();
+  PRODUCTS.forEach((p) => {
+    const cat = String(p.category || "").trim();
+    if (!cat || cat.toLowerCase() === "todos") return;
+    if (!activeSet.has(cat.toLowerCase())) {
+      activeSet.set(cat.toLowerCase(), cat);
+    }
+  });
+
+  let categories = [];
+  if (activeSet.size === 0) {
+    categories = [...DEFAULT_CATEGORY_ORDER];
+  } else {
+    DEFAULT_CATEGORY_ORDER.forEach((defCat) => {
+      const key = defCat.toLowerCase();
+      if (activeSet.has(key)) {
+        categories.push(activeSet.get(key));
+        activeSet.delete(key);
+      }
+    });
+    const extra = Array.from(activeSet.values()).sort((a, b) => a.localeCompare(b, "pt-BR"));
+    categories.push(...extra);
+  }
+
+  if (state.category !== "Todos" && !categories.includes(state.category)) {
+    state.category = "Todos";
+    const heading = document.getElementById("catalogHeading");
+    if (heading) heading.textContent = "Destaques da Boutique";
+  }
+
+  const allBtn = `<li><button type="button" class="cat-btn ${state.category === "Todos" ? "active" : ""}" data-category="Todos">Todos os Produtos</button></li>`;
+  const catBtns = categories
+    .map((cat) => {
+      const label = CATEGORY_DISPLAY_LABELS[cat] || cat;
+      const isActive = state.category === cat ? "active" : "";
+      return `<li><button type="button" class="cat-btn ${isActive}" data-category="${escapeHTML(cat)}">${escapeHTML(label)}</button></li>`;
+    })
+    .join("");
+
+  nav.innerHTML = allBtn + catBtns;
 }
 
 function syncCartWithCatalog() {
@@ -1251,16 +1304,19 @@ function bindEvents() {
     renderCatalog();
   });
 
-  document.querySelectorAll(".cat-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".cat-btn").forEach((b) => b.classList.remove("active"));
+  const categoryNav = document.getElementById("categoryNav");
+  if (categoryNav) {
+    categoryNav.addEventListener("click", (e) => {
+      const btn = e.target.closest(".cat-btn");
+      if (!btn) return;
+      categoryNav.querySelectorAll(".cat-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
-      state.category = btn.dataset.category;
+      state.category = btn.dataset.category || "Todos";
       document.getElementById("catalogHeading").textContent =
         state.category === "Todos" ? "Destaques da Boutique" : state.category;
       renderCatalog();
     });
-  });
+  }
 
   document.getElementById("sortSelect").addEventListener("change", (e) => {
     state.sort = e.target.value;
@@ -1271,7 +1327,8 @@ function bindEvents() {
     state.category = "Todos";
     state.search = "";
     document.getElementById("searchInput").value = "";
-    document.querySelectorAll(".cat-btn").forEach((b) => {
+    document.getElementById("catalogHeading").textContent = "Destaques da Boutique";
+    document.querySelectorAll("#categoryNav .cat-btn").forEach((b) => {
       b.classList.toggle("active", b.dataset.category === "Todos");
     });
     renderCatalog();

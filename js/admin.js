@@ -6,6 +6,9 @@ let unreadOrdersCount = 0;
 let activeAdminTab = "products";
 let alertsEnabled = true;
 
+const DEFAULT_CATEGORIES = ["Cosméticos", "Vibradores", "Casais", "Lingeries", "Acessórios"];
+let customCategories = [];
+
 const formatBRL = (val) =>
   Number(val || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -155,6 +158,48 @@ function bindAdminEvents() {
   document.getElementById("productForm").addEventListener("submit", handleSaveProduct);
   document.getElementById("btnCancelEdit").addEventListener("click", resetProductForm);
   document.getElementById("orderStatusFilter").addEventListener("change", renderAdminOrders);
+
+  const prodCatSelect = document.getElementById("prodCategory");
+  const btnToggleNewCat = document.getElementById("btnToggleNewCategory");
+  const btnAddNewCat = document.getElementById("btnAddNewCategory");
+  const prodNewCatInput = document.getElementById("prodNewCategory");
+  const adminCatList = document.getElementById("adminCategoriesList");
+
+  if (prodCatSelect) {
+    prodCatSelect.addEventListener("change", () => {
+      if (prodCatSelect.value === "__new__") {
+        toggleNewCategoryInput(true);
+      } else {
+        toggleNewCategoryInput(false);
+      }
+    });
+  }
+  if (btnToggleNewCat) {
+    btnToggleNewCat.addEventListener("click", () => {
+      const row = document.getElementById("newCategoryRow");
+      const shouldShow = row ? row.classList.contains("hidden") : true;
+      toggleNewCategoryInput(shouldShow);
+    });
+  }
+  if (btnAddNewCat) {
+    btnAddNewCat.addEventListener("click", addNewCategoryFromInput);
+  }
+  if (prodNewCatInput) {
+    prodNewCatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addNewCategoryFromInput();
+      }
+    });
+  }
+  if (adminCatList) {
+    adminCatList.addEventListener("click", (e) => {
+      const btn = e.target.closest('button[data-action="rename-category"]');
+      if (!btn) return;
+      renameCategory(btn.dataset.category);
+    });
+  }
+  refreshCategorySelect();
 
   const prodTagInput = document.getElementById("prodTag");
   const prodTagColorSelect = document.getElementById("prodTagColor");
@@ -361,6 +406,197 @@ async function removeStorageImageByUrl(publicUrl) {
 
 const ALLOWED_TAG_COLORS = ["pink", "emerald", "amber", "crimson", "gold", "purple", "cyan"];
 
+function getAvailableCategories() {
+  const seen = new Map();
+  const add = (raw) => {
+    const clean = String(raw || "").trim();
+    if (!clean || clean === "__new__" || clean.toLowerCase() === "todos") return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) seen.set(key, clean);
+  };
+
+  DEFAULT_CATEGORIES.forEach(add);
+  adminProducts.forEach((p) => add(p.category));
+  customCategories.forEach(add);
+
+  return Array.from(seen.values());
+}
+
+function findMatchingCategory(rawName) {
+  const clean = String(rawName || "").trim();
+  if (!clean) return "";
+  const lower = clean.toLowerCase();
+  return getAvailableCategories().find((c) => c.toLowerCase() === lower) || "";
+}
+
+function refreshCategorySelect(preferredValue) {
+  const select = document.getElementById("prodCategory");
+  if (!select) return;
+
+  const previous = preferredValue !== undefined ? preferredValue : select.value;
+  const categories = getAvailableCategories();
+
+  select.innerHTML = "";
+  categories.forEach((cat) => {
+    const opt = document.createElement("option");
+    opt.value = cat;
+    opt.textContent = cat;
+    select.appendChild(opt);
+  });
+
+  const newOpt = document.createElement("option");
+  newOpt.value = "__new__";
+  newOpt.textContent = "+ Nova categoria...";
+  select.appendChild(newOpt);
+
+  const matched = findMatchingCategory(previous);
+  if (matched) {
+    select.value = matched;
+  } else if (categories.length > 0) {
+    select.value = categories[0];
+  }
+}
+
+function toggleNewCategoryInput(show) {
+  const row = document.getElementById("newCategoryRow");
+  const input = document.getElementById("prodNewCategory");
+  const btnToggle = document.getElementById("btnToggleNewCategory");
+  if (!row || !input) return;
+
+  row.classList.toggle("hidden", !show);
+  if (btnToggle) {
+    btnToggle.textContent = show ? "Cancelar" : "+ Nova";
+  }
+  if (show) {
+    input.focus();
+  } else {
+    const select = document.getElementById("prodCategory");
+    if (select && select.value === "__new__") {
+      refreshCategorySelect();
+    }
+  }
+}
+
+function validateCategoryName(raw) {
+  const clean = String(raw || "").replace(/\s+/g, " ").trim();
+  if (clean.length < 2) {
+    return { ok: false, error: "Informe pelo menos 2 caracteres para a categoria." };
+  }
+  if (clean.length > 40) {
+    return { ok: false, error: "A categoria pode ter no máximo 40 caracteres." };
+  }
+  if (clean.toLowerCase() === "todos" || clean === "__new__") {
+    return { ok: false, error: "Este nome de categoria é reservado." };
+  }
+  return { ok: true, value: clean };
+}
+
+function addNewCategoryFromInput() {
+  const input = document.getElementById("prodNewCategory");
+  if (!input) return;
+
+  const check = validateCategoryName(input.value);
+  if (!check.ok) {
+    window.cherryToast("Categoria inválida", check.error, "warning");
+    input.focus();
+    return;
+  }
+
+  const existing = findMatchingCategory(check.value);
+  if (existing) {
+    refreshCategorySelect(existing);
+    input.value = "";
+    toggleNewCategoryInput(false);
+    window.cherryToast("Categoria selecionada", `"${existing}" já estava na lista e foi selecionada.`, "info");
+    return;
+  }
+
+  customCategories.push(check.value);
+  refreshCategorySelect(check.value);
+  input.value = "";
+  toggleNewCategoryInput(false);
+  window.cherryToast(
+    "Categoria criada!",
+    `A categoria "${check.value}" foi selecionada. Salve o produto para que ela apareça na vitrine.`,
+    "success"
+  );
+}
+
+function renderAdminCategoriesList() {
+  const container = document.getElementById("adminCategoriesList");
+  if (!container) return;
+
+  const counts = new Map();
+  adminProducts.forEach((p) => {
+    const cat = String(p.category || "").trim();
+    if (!cat) return;
+    const entry = counts.get(cat) || { total: 0, active: 0 };
+    entry.total += 1;
+    if (p.active) entry.active += 1;
+    counts.set(cat, entry);
+  });
+
+  if (counts.size === 0) {
+    container.innerHTML = `<span class="results-subtitle">Nenhuma categoria em uso no catálogo ainda.</span>`;
+    return;
+  }
+
+  container.innerHTML = Array.from(counts.entries())
+    .map(([cat, info]) => {
+      const safeCat = escapeHTML(cat);
+      const countLabel =
+        info.active === info.total
+          ? `${info.total} ${info.total === 1 ? "item" : "itens"}`
+          : `${info.active} ativo${info.active === 1 ? "" : "s"} / ${info.total}`;
+      return `
+        <div class="admin-cat-chip">
+          <span><strong>${safeCat}</strong> <span class="admin-cat-count">(${countLabel})</span></span>
+          <button type="button" class="admin-cat-rename-btn" data-action="rename-category" data-category="${safeCat}">
+            Renomear
+          </button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+async function renameCategory(oldName) {
+  if (!oldName) return;
+  const nextRaw = await window.cherryPrompt({
+    title: "Renomear categoria",
+    message: `Digite o novo nome para todos os produtos em "${oldName}":`,
+    defaultValue: oldName,
+    placeholder: "Ex: Plugs Anais",
+    confirmText: "Salvar nome",
+    cancelText: "Cancelar",
+    maxLength: 40
+  });
+  if (nextRaw === null) return;
+
+  const check = validateCategoryName(nextRaw);
+  if (!check.ok) {
+    window.cherryToast("Nome inválido", check.error, "warning");
+    return;
+  }
+  const newName = check.value;
+  if (newName === oldName) return;
+
+  const { error } = await window.supabaseClient
+    .from("products")
+    .update({ category: newName })
+    .eq("category", oldName);
+
+  if (error) {
+    window.cherryToast("Erro ao renomear", error.message || "Não foi possível renomear a categoria.", "error");
+    return;
+  }
+
+  customCategories = customCategories.filter((c) => c.toLowerCase() !== oldName.toLowerCase());
+  await loadAdminProducts();
+  refreshCategorySelect(newName);
+  window.cherryToast("Categoria renomeada!", `"${oldName}" foi atualizada para "${newName}".`, "success");
+}
+
 function updateTagPreview() {
   const tagInput = document.getElementById("prodTag");
   const colorSelect = document.getElementById("prodTagColor");
@@ -385,6 +621,32 @@ function updateTagPreview() {
 async function handleSaveProduct(e) {
   e.preventDefault();
   const btn = document.getElementById("btnSaveProduct");
+
+  const selectCategory = document.getElementById("prodCategory").value;
+  const newCatRow = document.getElementById("newCategoryRow");
+  const newCatInput = document.getElementById("prodNewCategory");
+  const typedNewCat = newCatInput ? newCatInput.value.trim() : "";
+
+  let chosenCategory = selectCategory;
+  if (selectCategory === "__new__" || (newCatRow && !newCatRow.classList.contains("hidden") && typedNewCat)) {
+    const check = validateCategoryName(typedNewCat);
+    if (!check.ok) {
+      window.cherryToast("Categoria inválida", check.error, "warning");
+      if (newCatInput) newCatInput.focus();
+      return;
+    }
+    chosenCategory = findMatchingCategory(check.value) || check.value;
+  }
+
+  if (!chosenCategory || chosenCategory === "__new__") {
+    window.cherryToast("Categoria obrigatória", "Selecione ou digite o nome da categoria do produto.", "warning");
+    return;
+  }
+
+  if (!findMatchingCategory(chosenCategory)) {
+    customCategories.push(chosenCategory);
+  }
+
   btn.disabled = true;
   btn.textContent = "Salvando produto...";
 
@@ -432,7 +694,7 @@ async function handleSaveProduct(e) {
 
     const payload = {
       name: document.getElementById("prodName").value.trim(),
-      category: document.getElementById("prodCategory").value,
+      category: chosenCategory,
       tag: rawTag || null,
       price: parseFloat(document.getElementById("prodPrice").value),
       stock: parseInt(document.getElementById("prodStock").value, 10),
@@ -499,6 +761,8 @@ async function loadAdminProducts() {
 
   adminProducts = data || [];
   document.getElementById("adminProdCount").textContent = `${adminProducts.length} itens`;
+  refreshCategorySelect();
+  renderAdminCategoriesList();
 
   const list = document.getElementById("adminProductsList");
   if (adminProducts.length === 0) {
@@ -551,7 +815,11 @@ window.editProduct = function (id) {
   document.getElementById("prodId").value = p.id;
   document.getElementById("prodExistingImage").value = p.image_url || "";
   document.getElementById("prodName").value = p.name;
-  document.getElementById("prodCategory").value = p.category;
+  toggleNewCategoryInput(false);
+  if (document.getElementById("prodNewCategory")) {
+    document.getElementById("prodNewCategory").value = "";
+  }
+  refreshCategorySelect(p.category);
   document.getElementById("prodTag").value = p.tag || "";
   document.getElementById("prodPrice").value = p.price;
   document.getElementById("prodStock").value = p.stock;
@@ -614,6 +882,11 @@ function resetProductForm() {
   document.getElementById("prodId").value = "";
   document.getElementById("prodExistingImage").value = "";
   document.getElementById("prodTag").value = "";
+  if (document.getElementById("prodNewCategory")) {
+    document.getElementById("prodNewCategory").value = "";
+  }
+  toggleNewCategoryInput(false);
+  refreshCategorySelect(DEFAULT_CATEGORIES[0]);
   const colorSelect = document.getElementById("prodTagColor");
   if (colorSelect) colorSelect.value = "pink";
   document.getElementById("formProductTitle").textContent = "Cadastrar Novo Produto";

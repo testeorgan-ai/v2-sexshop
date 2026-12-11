@@ -1615,6 +1615,24 @@ body {
   margin-bottom: 22px;
 }
 
+.cherry-prompt-input {
+  width: 100%;
+  background: var(--bg-input);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+  color: #FFFFFF;
+  font-family: var(--font-body);
+  font-size: 0.94rem;
+  margin-bottom: 18px;
+  outline: none;
+}
+
+.cherry-prompt-input:focus {
+  border-color: var(--neon-pink);
+  box-shadow: 0 0 0 3px rgba(255, 30, 138, 0.16);
+}
+
 .cherry-confirm-actions {
   display: flex;
   gap: 10px;

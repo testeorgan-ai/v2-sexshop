@@ -104,13 +104,22 @@
 
               <div class="form-group">
                 <label for="prodCategory">Categoria *</label>
-                <select id="prodCategory" class="admin-select" required>
-                  <option value="Cosméticos">Cosméticos</option>
-                  <option value="Vibradores">Vibradores</option>
-                  <option value="Casais">Casais</option>
-                  <option value="Lingeries">Lingeries</option>
-                  <option value="Acessórios">Acessórios</option>
-                </select>
+                <div class="category-select-row">
+                  <select id="prodCategory" class="admin-select" required>
+                    <option value="Cosméticos">Cosméticos</option>
+                    <option value="Vibradores">Vibradores</option>
+                    <option value="Casais">Casais</option>
+                    <option value="Lingeries">Lingeries</option>
+                    <option value="Acessórios">Acessórios</option>
+                  </select>
+                  <button type="button" id="btnToggleNewCategory" class="btn btn-outline btn-sm" style="flex-shrink:0;">
+                    + Nova
+                  </button>
+                </div>
+                <div id="newCategoryRow" class="cep-input-row hidden" style="margin-top:8px;">
+                  <input type="text" id="prodNewCategory" maxlength="40" placeholder="Ex: Plugs Anais, Fantasias, BDSM..." />
+                  <button type="button" id="btnAddNewCategory" class="btn btn-primary btn-sm">Adicionar</button>
+                </div>
               </div>
 
               <div class="shipping-dims-box">
@@ -236,6 +245,14 @@
               <span id="adminProdCount" class="results-subtitle">0 itens</span>
             </div>
             <div id="adminProductsList" class="admin-list"></div>
+
+            <div class="admin-categories-box">
+              <div class="admin-categories-header">
+                <h3>Categorias da Vitrine</h3>
+                <span class="results-subtitle">Categorias com produtos ativos aparecem automaticamente na loja.</span>
+              </div>
+              <div id="adminCategoriesList" class="admin-categories-list"></div>
+            </div>
           </div>
         </div>
       </div>

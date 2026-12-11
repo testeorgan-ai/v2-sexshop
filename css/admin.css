@@ -353,6 +353,71 @@
   border-top: 1px dashed var(--border-light);
 }
 
+.category-select-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.category-select-row .admin-select {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-categories-box {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-light);
+}
+
+.admin-categories-header h3 {
+  font-family: var(--font-heading);
+  font-size: 0.98rem;
+  margin-bottom: 4px;
+}
+
+.admin-categories-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.admin-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  padding: 5px 8px 5px 12px;
+  font-size: 0.82rem;
+  color: #FFFFFF;
+}
+
+.admin-cat-count {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.admin-cat-rename-btn {
+  background: rgba(255, 30, 138, 0.14);
+  border: 1px solid rgba(255, 30, 138, 0.35);
+  color: var(--neon-pink);
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.admin-cat-rename-btn:hover {
+  background: var(--cherry-primary);
+  border-color: var(--cherry-primary);
+  color: #FFFFFF;
+}
+
 @media (max-width: 900px) {
   .admin-grid,
   .order-grid-info {
