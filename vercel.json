@@ -1,4 +1,19 @@
 {
+  "functions": {
+    "api/product-page.js": {
+      "includeFiles": "index.html"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/p/:id",
+      "destination": "/api/product-page?id=:id"
+    }
+  ],
   "crons": [
     {
       "path": "/api/keep-alive",
@@ -45,7 +60,7 @@
       ]
     },
     {
-      "source": "/api/(.*)",
+      "source": "/api/(calculate-shipping|create-order|create-payment|keep-alive|webhook-mp)",
       "headers": [
         {
           "key": "Cache-Control",

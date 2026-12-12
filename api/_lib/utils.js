@@ -91,11 +91,18 @@ function buildSupabaseHeaders(serviceKey, preferRepresentation = true) {
   return headers;
 }
 
+const brlFormatter = new Intl.NumberFormat("pt-BR", {
+  style: "currency",
+  currency: "BRL"
+});
+
 function formatBRL(value) {
-  return Number(value || 0).toLocaleString("pt-BR", {
-    style: "currency",
-    currency: "BRL"
-  });
+  const num = Number(value);
+  return brlFormatter.format(Number.isFinite(num) ? num : 0);
+}
+
+function isSafeImageUrl(url) {
+  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
 }
 
 function roundMoney(value) {
@@ -135,7 +142,34 @@ function getSafeBaseUrl(req) {
     return `${proto}://${rawHost}`;
   }
 
-  return "https://cherry-sex-shop.vercel.app";
+  return "https://cherrysexshop.com.br";
+}
+
+function getPublicOrigin(req) {
+  const configured = cleanEnv(process.env.SITE_URL || process.env.PUBLIC_URL);
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, "");
+  }
+
+  const rawHost = String(req?.headers?.["x-forwarded-host"] || req?.headers?.host || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+
+  if (
+    rawHost &&
+    /^[a-z0-9.-]+(?::\d+)?$/.test(rawHost) &&
+    (rawHost.endsWith(".vercel.app") ||
+      rawHost.includes("cherry") ||
+      rawHost.startsWith("localhost") ||
+      rawHost.startsWith("127.0.0.1"))
+  ) {
+    const proto =
+      rawHost.startsWith("localhost") || rawHost.startsWith("127.0.0.1") ? "http" : "https";
+    return `${proto}://${rawHost}`;
+  }
+
+  return getSafeBaseUrl(req);
 }
 
 function isValidCPF(raw) {
@@ -624,24 +658,20 @@ function generateOrderProtocol() {
 }
 
 module.exports = {
-  DEFAULT_STORE_SETTINGS,
-  sanitizeStoreSettings,
   getStoreSettings,
   cleanEnv,
   getCleanMpToken,
   getSupabaseConfig,
   buildSupabaseHeaders,
   formatBRL,
+  isSafeImageUrl,
   roundMoney,
   getSafeBaseUrl,
-  isValidCPF,
-  isValidCNPJ,
+  getPublicOrigin,
   isValidCpfOrCnpj,
   calculateShippingOptions,
-  sendNtfyPaidPush,
   getOrderByProtocol,
   updatePendingOrderPaymentId,
-  decrementOrderProductsStock,
   markOrderAsPaidAndDecrementStock,
   verifyMpWebhookSignature,
   generateOrderProtocol

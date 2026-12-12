@@ -1,35 +1,24 @@
+const {
+  DEFAULT_CATEGORIES,
+  ALLOWED_TAG_COLORS,
+  sanitizeStoreSettings,
+  formatBRL,
+  escapeHTML,
+  isSafeImageUrl,
+  normalizeWhatsAppPhone,
+  fetchJSON
+} = window.CherryUtils;
+
 let adminProducts = [];
 let adminOrders = [];
 let knownOrderStatusMap = new Map();
+const orderDrafts = new Map();
 let ordersPollTimer = null;
+let sharedAudioCtx = null;
 let unreadOrdersCount = 0;
 let activeAdminTab = "products";
 let alertsEnabled = true;
-
-const DEFAULT_CATEGORIES = ["Cosméticos", "Vibradores", "Casais", "Lingeries", "Acessórios"];
 let customCategories = [];
-
-const formatBRL = (val) =>
-  Number(val || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-function escapeHTML(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function normalizeWhatsAppPhone(raw) {
-  const digits = String(raw || "").replace(/\D/g, "");
-  if (!digits) return "";
-  return digits.startsWith("55") && digits.length >= 12 ? digits : `55${digits}`;
-}
-
-function isSafeImageUrl(url) {
-  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
-}
 
 document.addEventListener("DOMContentLoaded", async () => {
   if (!window.supabaseClient) {
@@ -139,8 +128,15 @@ function bindAdminEvents() {
 
   const btnRefreshOrders = document.getElementById("btnRefreshOrders");
   if (btnRefreshOrders) {
-    btnRefreshOrders.addEventListener("click", () => {
-      loadAdminOrders(false);
+    btnRefreshOrders.addEventListener("click", async () => {
+      btnRefreshOrders.disabled = true;
+      btnRefreshOrders.textContent = "Atualizando...";
+      try {
+        await loadAdminOrders(false, true);
+      } finally {
+        btnRefreshOrders.disabled = false;
+        btnRefreshOrders.textContent = "↻ Atualizar Agora";
+      }
     });
   }
 
@@ -196,7 +192,7 @@ function bindAdminEvents() {
     adminCatList.addEventListener("click", (e) => {
       const btn = e.target.closest('button[data-action="rename-category"]');
       if (!btn) return;
-      renameCategory(btn.dataset.category);
+      renameCategory(btn.dataset.category, btn);
     });
   }
   refreshCategorySelect();
@@ -254,17 +250,44 @@ function bindAdminEvents() {
     const btn = e.target.closest("button[data-action]");
     if (!btn) return;
     const id = btn.dataset.id;
-    if (btn.dataset.action === "edit-product") window.editProduct(id);
-    if (btn.dataset.action === "delete-product") window.deleteProduct(id);
+    if (btn.dataset.action === "edit-product") editProduct(id);
+    if (btn.dataset.action === "delete-product") deleteProduct(id, btn);
   });
 
-  document.getElementById("adminOrdersList").addEventListener("click", (e) => {
+  const adminOrdersList = document.getElementById("adminOrdersList");
+  adminOrdersList.addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-action]");
     if (!btn) return;
-    if (btn.dataset.action === "update-order") window.updateOrder(btn.dataset.id);
-    if (btn.dataset.action === "notify-whatsapp") window.notifyCustomerWhatsApp(btn.dataset.id);
+    if (btn.dataset.action === "update-order") updateOrder(btn.dataset.id);
+    if (btn.dataset.action === "notify-whatsapp") notifyCustomerWhatsApp(btn.dataset.id);
     if (btn.dataset.action === "sync-payment") {
-      window.syncOrderPayment(btn.dataset.paymentId, btn.dataset.protocol);
+      syncOrderPayment(btn.dataset.paymentId, btn.dataset.protocol, btn);
+    }
+  });
+
+  const saveOrderDraft = (e) => {
+    const orderId = e.target?.dataset?.orderId;
+    if (!orderId) return;
+    const statusEl = document.getElementById(`status-${orderId}`);
+    const trackEl = document.getElementById(`track-${orderId}`);
+    const saved = adminOrders.find((o) => String(o.id) === String(orderId));
+    if (!statusEl || !trackEl || !saved) return;
+
+    const status = statusEl.value;
+    const tracking_code = trackEl.value;
+    if (status === saved.status && tracking_code === (saved.tracking_code || "")) {
+      orderDrafts.delete(String(orderId));
+    } else {
+      orderDrafts.set(String(orderId), { status, tracking_code });
+    }
+  };
+
+  adminOrdersList.addEventListener("input", saveOrderDraft);
+  adminOrdersList.addEventListener("change", saveOrderDraft);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && ordersPollTimer) {
+      loadAdminOrders(false);
     }
   });
 }
@@ -275,7 +298,14 @@ function playNotificationSound() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+      sharedAudioCtx = new AudioCtx();
+    }
+    if (sharedAudioCtx.state === "suspended") {
+      sharedAudioCtx.resume().catch(() => {});
+    }
+
+    const ctx = sharedAudioCtx;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
@@ -285,6 +315,12 @@ function playNotificationSound() {
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        gain.disconnect();
+      } catch (_) {}
+    };
     osc.start();
     osc.stop(ctx.currentTime + 0.42);
   } catch (_) {}
@@ -293,24 +329,7 @@ function playNotificationSound() {
 function showAdminToast(title, message, isPaid = false) {
   if (typeof window.cherryToast === "function") {
     window.cherryToast(title, message, isPaid ? "success" : "info", 7000);
-    return;
   }
-  const container = document.getElementById("adminToastContainer");
-  if (!container) return;
-
-  const toast = document.createElement("div");
-  toast.className = `admin-toast ${isPaid ? "toast-paid" : ""}`;
-  const strong = document.createElement("strong");
-  strong.textContent = String(title || "");
-  const span = document.createElement("span");
-  span.textContent = String(message || "");
-  toast.appendChild(strong);
-  toast.appendChild(span);
-  container.appendChild(toast);
-
-  setTimeout(() => {
-    toast.remove();
-  }, 8000);
 }
 
 function notifyBrowser(title, body) {
@@ -338,6 +357,7 @@ function updateAlertBadges() {
 function startOrdersAutoRefresh() {
   stopOrdersAutoRefresh();
   ordersPollTimer = setInterval(() => {
+    if (document.hidden) return;
     loadAdminOrders(false);
   }, 10000);
 }
@@ -375,7 +395,10 @@ function convertImageToWebP(file, maxWidth = 900, quality = 0.82) {
         quality
       );
     };
-    img.onerror = reject;
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Não foi possível carregar a imagem selecionada."));
+    };
     img.src = url;
   });
 }
@@ -403,8 +426,6 @@ async function removeStorageImageByUrl(publicUrl) {
     console.warn("Falha ao remover imagem antiga do Storage:", err);
   }
 }
-
-const ALLOWED_TAG_COLORS = ["pink", "emerald", "amber", "crimson", "gold", "purple", "cyan"];
 
 function getAvailableCategories() {
   const seen = new Map();
@@ -560,7 +581,7 @@ function renderAdminCategoriesList() {
     .join("");
 }
 
-async function renameCategory(oldName) {
+async function renameCategory(oldName, btnEl = null) {
   if (!oldName) return;
   const nextRaw = await window.cherryPrompt({
     title: "Renomear categoria",
@@ -581,20 +602,32 @@ async function renameCategory(oldName) {
   const newName = check.value;
   if (newName === oldName) return;
 
-  const { error } = await window.supabaseClient
-    .from("products")
-    .update({ category: newName })
-    .eq("category", oldName);
-
-  if (error) {
-    window.cherryToast("Erro ao renomear", error.message || "Não foi possível renomear a categoria.", "error");
-    return;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "Salvando...";
   }
 
-  customCategories = customCategories.filter((c) => c.toLowerCase() !== oldName.toLowerCase());
-  await loadAdminProducts();
-  refreshCategorySelect(newName);
-  window.cherryToast("Categoria renomeada!", `"${oldName}" foi atualizada para "${newName}".`, "success");
+  try {
+    const { error } = await window.supabaseClient
+      .from("products")
+      .update({ category: newName })
+      .eq("category", oldName);
+
+    if (error) {
+      window.cherryToast("Erro ao renomear", error.message || "Não foi possível renomear a categoria.", "error");
+      return;
+    }
+
+    customCategories = customCategories.filter((c) => c.toLowerCase() !== oldName.toLowerCase());
+    await loadAdminProducts();
+    refreshCategorySelect(newName);
+    window.cherryToast("Categoria renomeada!", `"${oldName}" foi atualizada para "${newName}".`, "success");
+  } finally {
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = "Renomear";
+    }
+  }
 }
 
 function updateTagPreview() {
@@ -749,6 +782,11 @@ async function handleSaveProduct(e) {
 }
 
 async function loadAdminProducts() {
+  const list = document.getElementById("adminProductsList");
+  if (list && adminProducts.length === 0) {
+    list.innerHTML = `<p class="results-subtitle">Carregando catálogo...</p>`;
+  }
+
   const { data, error } = await window.supabaseClient
     .from("products")
     .select("*")
@@ -756,6 +794,14 @@ async function loadAdminProducts() {
 
   if (error) {
     console.error(error);
+    window.cherryToast(
+      "Erro ao carregar catálogo",
+      error.message || "Verifique sua sessão no painel.",
+      "error"
+    );
+    if (list && adminProducts.length === 0) {
+      list.innerHTML = `<p class="results-subtitle">Não foi possível carregar o catálogo agora.</p>`;
+    }
     return;
   }
 
@@ -764,7 +810,6 @@ async function loadAdminProducts() {
   refreshCategorySelect();
   renderAdminCategoriesList();
 
-  const list = document.getElementById("adminProductsList");
   if (adminProducts.length === 0) {
     list.innerHTML = `<p class="results-subtitle">Nenhum produto cadastrado ainda.</p>`;
     return;
@@ -805,7 +850,7 @@ async function loadAdminProducts() {
     .join("");
 }
 
-window.editProduct = function (id) {
+function editProduct(id) {
   const p = adminProducts.find((item) => String(item.id) === String(id));
   if (!p) return;
 
@@ -850,9 +895,9 @@ window.editProduct = function (id) {
   }
 
   window.scrollTo({ top: 0, behavior: "smooth" });
-};
+}
 
-window.deleteProduct = async function (id) {
+async function deleteProduct(id, btnEl = null) {
   const prod = adminProducts.find((item) => String(item.id) === String(id));
   const confirmed = await window.cherryConfirm({
     title: "Excluir produto?",
@@ -865,17 +910,29 @@ window.deleteProduct = async function (id) {
   });
   if (!confirmed) return;
 
-  const { error } = await window.supabaseClient.from("products").delete().eq("id", id);
-  if (error) {
-    window.cherryToast("Erro ao excluir", error.message || "Não foi possível excluir o produto.", "error");
-    return;
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "Excluindo...";
   }
-  if (prod && prod.image_url) {
-    await removeStorageImageByUrl(prod.image_url);
+
+  try {
+    const { error } = await window.supabaseClient.from("products").delete().eq("id", id);
+    if (error) {
+      window.cherryToast("Erro ao excluir", error.message || "Não foi possível excluir o produto.", "error");
+      return;
+    }
+    if (prod && prod.image_url) {
+      await removeStorageImageByUrl(prod.image_url);
+    }
+    await loadAdminProducts();
+    window.cherryToast("Produto excluído", "O item foi removido do catálogo com sucesso.", "success");
+  } finally {
+    if (btnEl && btnEl.isConnected) {
+      btnEl.disabled = false;
+      btnEl.textContent = "Excluir";
+    }
   }
-  await loadAdminProducts();
-  window.cherryToast("Produto excluído", "O item foi removido do catálogo com sucesso.", "success");
-};
+}
 
 function resetProductForm() {
   document.getElementById("productForm").reset();
@@ -891,12 +948,18 @@ function resetProductForm() {
   if (colorSelect) colorSelect.value = "pink";
   document.getElementById("formProductTitle").textContent = "Cadastrar Novo Produto";
   document.getElementById("btnCancelEdit").classList.add("hidden");
+  document.getElementById("imagePreviewImg").removeAttribute("src");
   document.getElementById("imagePreviewBox").classList.add("hidden");
   updateTagPreview();
 }
 
 // GESTÃO DE PEDIDOS + DETECÇÃO AUTOMÁTICA
-async function loadAdminOrders(isInitialLoad = false) {
+async function loadAdminOrders(isInitialLoad = false, isManualRefresh = false) {
+  const list = document.getElementById("adminOrdersList");
+  if (isInitialLoad && adminOrders.length === 0 && list) {
+    list.innerHTML = `<p class="results-subtitle">Carregando pedidos...</p>`;
+  }
+
   const { data, error } = await window.supabaseClient
     .from("orders")
     .select("*")
@@ -905,6 +968,13 @@ async function loadAdminOrders(isInitialLoad = false) {
 
   if (error) {
     console.error(error);
+    if (isInitialLoad || isManualRefresh) {
+      window.cherryToast(
+        "Erro ao carregar pedidos",
+        error.message || "Não foi possível buscar os pedidos.",
+        "error"
+      );
+    }
     return;
   }
 
@@ -922,6 +992,10 @@ async function loadAdminOrders(isInitialLoad = false) {
           unreadOrdersCount += 1;
         }
       } else if (prevStatus !== "Pago" && order.status === "Pago") {
+        const draft = orderDrafts.get(String(order.id));
+        if (draft && draft.status === prevStatus) {
+          draft.status = "Pago";
+        }
         playNotificationSound();
         const msg = `${order.protocol} confirmado (${formatBRL(order.total)}) — pronto para envio discreto.`;
         showAdminToast("💰 Pagamento Aprovado!", msg, true);
@@ -944,7 +1018,7 @@ async function loadAdminOrders(isInitialLoad = false) {
     document.getElementById("adminOrdersList")?.contains(document.activeElement) &&
     (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT");
 
-  if (!focusedInsideOrders) {
+  if ((isInitialLoad || isManualRefresh || activeAdminTab === "orders") && !focusedInsideOrders) {
     renderAdminOrders();
   }
 }
@@ -969,6 +1043,9 @@ function renderAdminOrders() {
   list.innerHTML = filtered
     .map((order) => {
       const addr = order.shipping_address || {};
+      const draft = orderDrafts.get(String(order.id));
+      const effectiveStatus = draft ? draft.status : order.status;
+      const effectiveTracking = draft ? draft.tracking_code : (order.tracking_code || "");
       const dateStr = escapeHTML(new Date(order.created_at).toLocaleString("pt-BR"));
       const itemsText = (order.items || [])
         .map((i) => `${Number(i.qty || 0)}x ${escapeHTML(i.name)}`)
@@ -991,7 +1068,7 @@ function renderAdminOrders() {
       const safeCity = escapeHTML(addr.city);
       const safeCep = escapeHTML(order.shipping_cep);
       const safeShippingMethod = escapeHTML(order.shipping_method);
-      const safeTracking = escapeHTML(order.tracking_code || "");
+      const safeTracking = escapeHTML(effectiveTracking);
       const safeMpId = escapeHTML(order.mp_payment_id || "");
 
       const whatsappHTML = fullPhone
@@ -1036,15 +1113,16 @@ function renderAdminOrders() {
           </div>
 
           <div class="order-controls-row">
-            <select id="status-${safeOrderId}" class="admin-select" style="max-width:210px;">
+            <select id="status-${safeOrderId}" data-order-id="${safeOrderId}" class="admin-select" style="max-width:210px;">
               ${["Aguardando Pagamento", "Pago", "Em Separação", "Enviado", "Entregue", "Cancelado"]
-                .map((st) => `<option value="${st}" ${order.status === st ? "selected" : ""}>${st}</option>`)
+                .map((st) => `<option value="${st}" ${effectiveStatus === st ? "selected" : ""}>${st}</option>`)
                 .join("")}
             </select>
 
             <input
               type="text"
               id="track-${safeOrderId}"
+              data-order-id="${safeOrderId}"
               value="${safeTracking}"
               placeholder="Código de Rastreio (ex: AA123456789BR)"
               class="admin-select"
@@ -1073,7 +1151,7 @@ function renderAdminOrders() {
     .join("");
 }
 
-window.notifyCustomerWhatsApp = function (orderId) {
+function notifyCustomerWhatsApp(orderId) {
   const order = adminOrders.find((o) => String(o.id) === String(orderId));
   if (!order) return;
 
@@ -1117,19 +1195,17 @@ window.notifyCustomerWhatsApp = function (orderId) {
   }
 
   window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
-};
+}
 
-window.syncOrderPayment = async function (paymentId, protocol) {
+async function syncOrderPayment(paymentId, protocol, btnEl = null) {
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "Consultando...";
+  }
   try {
-    const res = await fetch(
+    const data = await fetchJSON(
       `/api/create-payment?paymentId=${encodeURIComponent(paymentId)}&protocol=${encodeURIComponent(protocol)}`
     );
-    const data = await res.json();
-
-    if (!res.ok) {
-      window.cherryToast("Erro no Mercado Pago", data.error || "Falha na consulta.", "error");
-      return;
-    }
 
     if (data.status === "approved") {
       if (data.dbUpdated === false) {
@@ -1141,7 +1217,7 @@ window.syncOrderPayment = async function (paymentId, protocol) {
         );
       } else {
         showAdminToast("💰 Pagamento Sincronizado!", `Pedido ${protocol} atualizado para Pago.`, true);
-        await loadAdminOrders(false);
+        await loadAdminOrders(false, true);
       }
     } else {
       window.cherryToast(
@@ -1151,11 +1227,20 @@ window.syncOrderPayment = async function (paymentId, protocol) {
       );
     }
   } catch (err) {
-    window.cherryToast("Falha de conexão", "Não foi possível consultar o pagamento agora.", "error");
+    if (err && err.status) {
+      window.cherryToast("Erro no Mercado Pago", err.message || "Falha na consulta.", "error");
+    } else {
+      window.cherryToast("Falha de conexão", "Não foi possível consultar o pagamento agora.", "error");
+    }
+  } finally {
+    if (btnEl && btnEl.isConnected) {
+      btnEl.disabled = false;
+      btnEl.textContent = "🔄 Conferir no MP";
+    }
   }
-};
+}
 
-window.updateOrder = async function (orderId) {
+async function updateOrder(orderId) {
   const status = document.getElementById(`status-${orderId}`).value;
   const tracking_code = document.getElementById(`track-${orderId}`).value.trim();
   const btn = document.getElementById(`btn-update-${orderId}`);
@@ -1176,6 +1261,7 @@ window.updateOrder = async function (orderId) {
       return;
     }
 
+    orderDrafts.delete(String(orderId));
     showAdminToast("Pedido Atualizado", `Status salvo como "${status}". Clique em "Avisar no WhatsApp" se quiser notificar o cliente.`, true);
     await loadAdminOrders(true);
   } catch (err) {
@@ -1187,7 +1273,7 @@ window.updateOrder = async function (orderId) {
       btn.textContent = "Salvar Pedido";
     }
   }
-};
+}
 
 // CONFIGURAÇÕES DA LOJA (DESCONTO PIX & PARCELAMENTO)
 function updateSettingsPreview() {
@@ -1234,22 +1320,17 @@ async function loadStoreSettings() {
       .maybeSingle();
 
     if (!error && data) {
-      const pct = Number(data.pix_discount_percent ?? 5);
-      const maxInst = parseInt(data.max_installments ?? 3, 10);
-      const pickupEnabled =
-        typeof data.pickup_enabled === "boolean" ? data.pickup_enabled : true;
-      const pickupLabel =
-        String(data.pickup_label || "").trim() || "Retirada no Local / A Combinar";
+      const sanitized = sanitizeStoreSettings(data);
 
-      enabledEl.checked = pct > 0;
-      pctEl.disabled = pct <= 0;
-      pctEl.value = pct > 0 ? String(pct) : "0";
-      instEl.value = String(Math.min(12, Math.max(1, Number.isInteger(maxInst) ? maxInst : 3)));
+      enabledEl.checked = sanitized.pix_discount_percent > 0;
+      pctEl.disabled = sanitized.pix_discount_percent <= 0;
+      pctEl.value = sanitized.pix_discount_percent > 0 ? String(sanitized.pix_discount_percent) : "0";
+      instEl.value = String(sanitized.max_installments);
 
-      if (pickupEnabledEl) pickupEnabledEl.checked = pickupEnabled;
+      if (pickupEnabledEl) pickupEnabledEl.checked = sanitized.pickup_enabled;
       if (pickupLabelEl) {
-        pickupLabelEl.value = pickupLabel;
-        pickupLabelEl.disabled = !pickupEnabled;
+        pickupLabelEl.value = sanitized.pickup_label;
+        pickupLabelEl.disabled = !sanitized.pickup_enabled;
       }
     }
   } catch (err) {
@@ -1268,14 +1349,18 @@ async function handleSaveStoreSettings(e) {
   const pickupLabelEl = document.getElementById("settingPickupLabel");
   const btn = document.getElementById("btnSaveSettings");
 
-  const rawPct = enabledEl.checked ? parseFloat(pctEl.value) : 0;
-  const pix_discount_percent = Number.isFinite(rawPct)
-    ? Math.min(50, Math.max(0, Math.round(rawPct * 100) / 100))
-    : 0;
-  const max_installments = Math.min(12, Math.max(1, parseInt(instEl.value || "3", 10)));
-  const pickup_enabled = pickupEnabledEl ? pickupEnabledEl.checked : true;
-  const pickup_label =
-    String(pickupLabelEl?.value || "").trim().slice(0, 80) || "Retirada no Local / A Combinar";
+  const parsedPct = parseFloat(pctEl.value);
+  const {
+    pix_discount_percent,
+    max_installments,
+    pickup_enabled,
+    pickup_label
+  } = sanitizeStoreSettings({
+    pix_discount_percent: enabledEl.checked && Number.isFinite(parsedPct) ? parsedPct : 0,
+    max_installments: instEl.value,
+    pickup_enabled: pickupEnabledEl ? pickupEnabledEl.checked : true,
+    pickup_label: pickupLabelEl?.value
+  });
 
   btn.disabled = true;
   btn.textContent = "Salvando configurações...";

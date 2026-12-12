@@ -17,9 +17,6 @@
 </head>
 <body>
 
-  <!-- AVISOS FLUTUANTES DE NOVOS PEDIDOS E PAGAMENTOS -->
-  <div id="adminToastContainer" class="admin-toast-container" aria-live="polite"></div>
-
   <!-- TELA DE LOGIN -->
   <section id="loginSection" class="admin-login-wrapper">
     <div class="modal-card admin-login-card">
@@ -42,7 +39,7 @@
         </button>
       </form>
 
-      <a href="index.html" class="btn-link-muted" style="display:inline-block;margin-top:16px;">← Voltar para a vitrine</a>
+      <a href="/" class="btn-link-muted" style="display:inline-block;margin-top:16px;">← Voltar para a vitrine</a>
     </div>
   </section>
 
@@ -54,6 +51,9 @@
           <img
             src="assets/img/logo.png"
             alt="Cherry Sex Shop"
+            width="58"
+            height="58"
+            decoding="async"
             class="logo-img"
             onerror="this.style.display='none'; document.getElementById('adminLogoFallback').style.display='flex';"
           />
@@ -77,7 +77,7 @@
 
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <button type="button" id="btnEnableAlerts" class="btn btn-outline btn-sm">🔔 Ativar Alertas</button>
-          <a href="index.html" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Ver Loja</a>
+          <a href="/" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm">Ver Loja</a>
           <button type="button" id="btnAdminLogout" class="btn btn-ghost btn-sm">Sair</button>
         </div>
       </div>
@@ -199,7 +199,7 @@
                 <label for="prodImageFile">Foto do Produto (PNG, JPG ou WebP)</label>
                 <input type="file" id="prodImageFile" accept="image/*" class="file-input" />
                 <div id="imagePreviewBox" class="image-preview-box hidden">
-                  <img id="imagePreviewImg" src="" alt="Pré-visualização" />
+                  <img id="imagePreviewImg" alt="Pré-visualização" />
                 </div>
               </div>
 
@@ -350,6 +350,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
   <script src="js/notify.js"></script>
   <script src="js/admin.js"></script>
 </body>

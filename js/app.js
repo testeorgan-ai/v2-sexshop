@@ -1,13 +1,34 @@
+const {
+  DEFAULT_CATEGORIES: DEFAULT_CATEGORY_ORDER,
+  ALLOWED_TAG_COLORS,
+  DEFAULT_STORE_SETTINGS,
+  sanitizeStoreSettings,
+  formatBRL,
+  formatPercent,
+  escapeHTML,
+  isSafeImageUrl,
+  formatDaysLabel,
+  buildFallbackShippingOptions,
+  splitFullName,
+  isValidCPF,
+  maskCPF,
+  maskPhone,
+  maskCEP,
+  debounce,
+  copyToClipboard,
+  fetchJSON
+} = window.CherryUtils;
+
 let PRODUCTS = [];
-let STORE_SETTINGS = {
-  pix_discount_percent: 5,
-  max_installments: 3,
-  pickup_enabled: true,
-  pickup_label: "Retirada no Local / A Combinar"
-};
+let STORE_SETTINGS = { ...DEFAULT_STORE_SETTINGS };
 let paymentBrickController = null;
 let pixPollingInterval = null;
 let lastShippingCep = "";
+let currentShippingOptions = [];
+let shippingAbortController = null;
+let shippingCalcSeq = 0;
+let currentOrderContext = null;
+const viaCepCache = new Map();
 
 let state = {
   category: "Todos",
@@ -27,121 +48,68 @@ let state = {
   paymentMethod: "pix"
 };
 
-const formatBRL = (value) =>
-  Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
-
-function formatPercent(value) {
-  const num = Number(value || 0);
-  return Number.isInteger(num)
-    ? String(num)
-    : num.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-}
-
-function escapeHTML(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function isSafeImageUrl(url) {
-  return typeof url === "string" && /^https?:\/\//i.test(url.trim());
-}
-
-function formatDaysLabel(days) {
-  if (typeof days === "number" && Number.isFinite(days) && days > 0) {
-    return days === 1 ? "1 dia útil" : `${days} dias úteis`;
-  }
-  const str = String(days || "").trim();
-  if (!str) return "Consulte prazo";
-  if (/^\d+$/.test(str)) {
-    const n = Number(str);
-    return n === 1 ? "1 dia útil" : `${n} dias úteis`;
-  }
-  return str;
-}
-
-function isValidCPF(raw) {
-  const digits = String(raw || "").replace(/\D/g, "");
-  if (digits.length !== 11 || /^(\d)\1{10}$/.test(digits)) return false;
-
-  let sum = 0;
-  for (let i = 0; i < 9; i++) sum += Number(digits[i]) * (10 - i);
-  let check1 = (sum * 10) % 11;
-  if (check1 === 10) check1 = 0;
-  if (check1 !== Number(digits[9])) return false;
-
-  sum = 0;
-  for (let i = 0; i < 10; i++) sum += Number(digits[i]) * (11 - i);
-  let check2 = (sum * 10) % 11;
-  if (check2 === 10) check2 = 0;
-  return check2 === Number(digits[10]);
-}
-
-function maskCPF(value) {
-  const d = String(value || "").replace(/\D/g, "").slice(0, 11);
-  if (d.length <= 3) return d;
-  if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
-  if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
-  return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
-}
-
-function maskPhone(value) {
-  const d = String(value || "").replace(/\D/g, "").slice(0, 11);
-  if (d.length <= 2) return d;
-  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
-}
-
-function maskCEP(value) {
-  const d = String(value || "").replace(/\D/g, "").slice(0, 8);
-  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
-}
-
 const getCategorySVG = (category) => {
   const stroke = "#FF1E8A";
   if (category === "Cosméticos") {
-    return `<svg width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
+    return `<svg aria-hidden="true" focusable="false" width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
       <path d="M10 2h4v3h-4z"/><path d="M8 5h8l1 3v12a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V8l1-3z"/>
       <path d="M12 11c1.5 1.8 2.5 2.9 2.5 4.2a2.5 2.5 0 0 1-5 0c0-1.3 1-2.4 2.5-4.2z" fill="rgba(217,4,41,0.35)"/>
     </svg>`;
   }
   if (category === "Vibradores") {
-    return `<svg width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
+    return `<svg aria-hidden="true" focusable="false" width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
       <rect x="9" y="2" width="6" height="14" rx="3" fill="rgba(217,4,41,0.3)"/>
       <path d="M12 16v6"/><path d="M5 7c-1 1.5-1 3.5 0 5"/><path d="M19 7c1 1.5 1 3.5 0 5"/>
     </svg>`;
   }
   if (category === "Lingeries") {
-    return `<svg width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
+    return `<svg aria-hidden="true" focusable="false" width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
       <path d="M6 4v5l-2 4 4 3 4-3 4 3 4-3-2-4V4"/>
       <path d="M6 9c2 1.5 4 1.5 6 0 2 1.5 4 1.5 6 0" fill="rgba(217,4,41,0.3)"/>
     </svg>`;
   }
   if (category === "Acessórios") {
-    return `<svg width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
+    return `<svg aria-hidden="true" focusable="false" width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
       <circle cx="7" cy="14" r="4" fill="rgba(217,4,41,0.28)"/><circle cx="17" cy="14" r="4" fill="rgba(217,4,41,0.28)"/>
       <path d="M10.5 12l3-3"/>
     </svg>`;
   }
-  return `<svg width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
+  return `<svg aria-hidden="true" focusable="false" width="74" height="74" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="1.5">
     <path d="M12 21s-7-4.35-9.33-8.28C.6 9.22 2.8 5 6.8 5c2.2 0 3.9 1.2 5.2 2.8C13.3 6.2 15 5 17.2 5c4 0 6.2 4.22 4.13 7.72C19 16.65 12 21 12 21z" fill="rgba(217,4,41,0.32)"/>
   </svg>`;
 };
 
 document.addEventListener("DOMContentLoaded", async () => {
-  console.log("Cherry Checkout v3 (Pix Direto + Cartão Brick) carregado");
   initAgeGate();
   initLgpdBanner();
   bindEvents();
-  await Promise.all([fetchStoreSettingsFromDatabase(), fetchProductsFromDatabase()]);
+  await Promise.all([fetchStoreSettingsFromDatabase(), fetchProductsFromDatabase(false)]);
   applyStoreSettingsUI();
   renderCatalog();
   updateCartUI();
+
+  const initialProductId = getRequestedProductIdFromUrl();
+  if (initialProductId) {
+    openProductDetail(initialProductId, { updateHistory: false });
+  }
 });
+
+function getRequestedProductIdFromUrl() {
+  const pathMatch = String(window.location.pathname || "").match(/^\/p\/([^/?#]+)\/?$/);
+  if (pathMatch && pathMatch[1]) {
+    try {
+      return decodeURIComponent(pathMatch[1]).trim();
+    } catch (_) {
+      return pathMatch[1].trim();
+    }
+  }
+  try {
+    const params = new URLSearchParams(window.location.search || "");
+    return String(params.get("p") || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
 
 async function fetchStoreSettingsFromDatabase() {
   if (!window.supabaseClient) return;
@@ -155,21 +123,7 @@ async function fetchStoreSettingsFromDatabase() {
 
     if (error || !data) return;
 
-    const rawPix = Number(data.pix_discount_percent);
-    const rawInst = parseInt(data.max_installments, 10);
-    const pickupEnabled =
-      typeof data.pickup_enabled === "boolean" ? data.pickup_enabled : true;
-    const pickupLabel =
-      String(data.pickup_label || "").trim() || "Retirada no Local / A Combinar";
-
-    STORE_SETTINGS = {
-      pix_discount_percent: Number.isFinite(rawPix)
-        ? Math.min(50, Math.max(0, Math.round(rawPix * 100) / 100))
-        : 5,
-      max_installments: Number.isInteger(rawInst) ? Math.min(12, Math.max(1, rawInst)) : 3,
-      pickup_enabled: pickupEnabled,
-      pickup_label: pickupLabel
-    };
+    STORE_SETTINGS = sanitizeStoreSettings(data);
   } catch (_) {}
 }
 
@@ -264,7 +218,7 @@ function applyStoreSettingsUI() {
   }
 }
 
-async function fetchProductsFromDatabase() {
+async function fetchProductsFromDatabase(shouldRender = true) {
   const resultsCount = document.getElementById("resultsCount");
 
   if (!window.supabaseClient) {
@@ -290,12 +244,63 @@ async function fetchProductsFromDatabase() {
     stock: Number(item.stock || 0)
   }));
 
+  updateCatalogJsonLd(PRODUCTS);
   renderCategoryNav();
   syncCartWithCatalog();
-  renderCatalog();
+  if (shouldRender) {
+    renderCatalog();
+  }
 }
 
-const DEFAULT_CATEGORY_ORDER = ["Cosméticos", "Vibradores", "Casais", "Lingeries", "Acessórios"];
+function updateCatalogJsonLd(products) {
+  let el = document.getElementById("catalogJsonLd");
+  if (!el) {
+    el = document.createElement("script");
+    el.id = "catalogJsonLd";
+    el.type = "application/ld+json";
+    document.head.appendChild(el);
+  }
+
+  const origin = window.location.origin;
+  const itemListElement = (products || []).slice(0, 60).map((p, idx) => {
+    const productUrl = `${origin}/p/${encodeURIComponent(String(p.id))}`;
+    const item = {
+      "@type": "Product",
+      url: productUrl,
+      name: p.name,
+      description: p.short_desc || p.name,
+      sku: String(p.id),
+      category: p.category,
+      brand: { "@type": "Brand", name: "Cherry Sex Shop" },
+      offers: {
+        "@type": "Offer",
+        url: productUrl,
+        priceCurrency: "BRL",
+        price: Number(p.price || 0).toFixed(2),
+        availability:
+          Number(p.stock || 0) > 0
+            ? "https://schema.org/InStock"
+            : "https://schema.org/OutOfStock",
+        itemCondition: "https://schema.org/NewCondition"
+      }
+    };
+    if (isSafeImageUrl(p.image_url)) {
+      item.image = [p.image_url.trim()];
+    }
+    return {
+      "@type": "ListItem",
+      position: idx + 1,
+      item
+    };
+  });
+
+  el.textContent = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    itemListElement
+  });
+}
+
 const CATEGORY_DISPLAY_LABELS = {
   Cosméticos: "Cosméticos & Géis",
   Casais: "Para Casais"
@@ -401,6 +406,8 @@ function initAgeGate() {
 
   if (localStorage.getItem("cherry_age_verified") === "true") {
     modal.classList.remove("active");
+  } else {
+    modal.classList.add("active");
   }
 
   document.getElementById("btnConfirmAge").addEventListener("click", () => {
@@ -487,8 +494,6 @@ function renderCatalog() {
   const pixPct = Number(STORE_SETTINGS.pix_discount_percent || 0);
   const maxInst = Number(STORE_SETTINGS.max_installments || 3);
 
-  const allowedTagColors = ["pink", "emerald", "amber", "crimson", "gold", "purple", "cyan"];
-
   grid.innerHTML = filtered
     .map((product) => {
       const pixPrice = product.price * (1 - pixPct / 100);
@@ -499,7 +504,7 @@ function renderCatalog() {
       const safeCategory = escapeHTML(product.category);
       const rawTag = String(product.tag || "").trim();
       const rawTagColor = String(product.specs?._tag_color || "pink");
-      const safeTagColor = allowedTagColors.includes(rawTagColor) ? rawTagColor : "pink";
+      const safeTagColor = ALLOWED_TAG_COLORS.includes(rawTagColor) ? rawTagColor : "pink";
       const tagBadgeHTML = outOfStock
         ? `<span class="product-tag product-tag--out">Esgotado</span>`
         : rawTag
@@ -508,7 +513,7 @@ function renderCatalog() {
       const safeShortDesc = escapeHTML(product.short_desc || "");
       const hasPhoto = isSafeImageUrl(product.image_url);
       const visualContent = hasPhoto
-        ? `<img src="${escapeHTML(product.image_url)}" alt="${safeName}" class="product-real-img" loading="lazy" />`
+        ? `<img src="${escapeHTML(product.image_url)}" alt="${safeName} - ${safeCategory}" class="product-real-img" loading="lazy" decoding="async" />`
         : getCategorySVG(product.category);
 
       const mainPriceHTML =
@@ -532,7 +537,9 @@ function renderCatalog() {
           </div>
           <div class="product-body">
             <span class="product-category-label">${safeCategory}</span>
-            <h3 class="product-title" data-action="detail" data-id="${safeId}">${safeName}</h3>
+            <h3 class="product-title">
+              <a href="/p/${encodeURIComponent(String(product.id))}" class="product-title-link" data-action="detail" data-id="${safeId}">${safeName}</a>
+            </h3>
             <p class="product-short-desc">${safeShortDesc}</p>
             <div class="product-pricing">
               <div class="price-pix">${mainPriceHTML}</div>
@@ -553,7 +560,8 @@ function renderCatalog() {
     .join("");
 }
 
-window.openProductDetail = function (productId) {
+function openProductDetail(productId, options = {}) {
+  const { updateHistory = true } = options;
   const product = PRODUCTS.find((p) => String(p.id) === String(productId));
   if (!product) return;
 
@@ -572,7 +580,7 @@ window.openProductDetail = function (productId) {
   const safeDesc = escapeHTML(product.full_desc || product.short_desc || "");
   const hasPhoto = isSafeImageUrl(product.image_url);
   const visualContent = hasPhoto
-    ? `<img src="${escapeHTML(product.image_url)}" alt="${safeName}" class="product-real-img" />`
+    ? `<img src="${escapeHTML(product.image_url)}" alt="${safeName} - ${safeCategory}" class="product-real-img" decoding="async" />`
     : getCategorySVG(product.category);
 
   const detailMainPriceHTML =
@@ -599,24 +607,90 @@ window.openProductDetail = function (productId) {
         ${specsHTML ? `<ul class="detail-specs">${specsHTML}</ul>` : ""}
         <div class="price-pix" style="margin-top:14px; margin-bottom: 4px;">${detailMainPriceHTML}</div>
         <div class="price-installments" style="margin-bottom: 16px;">${detailInstallmentHTML}</div>
-        <button type="button" class="btn btn-primary btn-full" ${Number(product.stock || 0) <= 0 ? "disabled" : ""} data-action="modal-add-cart" data-id="${safeId}">
-          ${Number(product.stock || 0) <= 0 ? "Produto Esgotado" : "Adicionar à Sacola Discreta"}
-        </button>
+        <div class="detail-actions-stack">
+          <button type="button" class="btn btn-primary btn-full" ${Number(product.stock || 0) <= 0 ? "disabled" : ""} data-action="modal-add-cart" data-id="${safeId}">
+            ${Number(product.stock || 0) <= 0 ? "Produto Esgotado" : "Adicionar à Sacola Discreta"}
+          </button>
+          <button type="button" class="btn btn-outline btn-full" data-action="modal-share-product" data-id="${safeId}">
+            🔗 Compartilhar Produto
+          </button>
+        </div>
       </div>
     </div>
   `;
 
+  if (updateHistory && window.location.protocol !== "file:" && window.history?.pushState) {
+    const nextPath = `/p/${encodeURIComponent(String(product.id))}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({ productId: String(product.id) }, "", nextPath);
+    }
+  }
+
   document.getElementById("productModal").classList.add("active");
   const card = document.querySelector("#productModal .product-detail-modal");
   if (card) card.scrollTop = 0;
-};
-
-function closeProductModal() {
-  document.getElementById("productModal").classList.remove("active");
 }
+
+function closeProductModal(options = {}) {
+  const { updateHistory = true } = options;
+  document.getElementById("productModal").classList.remove("active");
+
+  if (updateHistory && window.location.protocol !== "file:" && window.history?.replaceState) {
+    const currentPath = window.location.pathname || "";
+    const hasProductQuery = Boolean(
+      window.location.search && new URLSearchParams(window.location.search).has("p")
+    );
+    if (/^\/p\//.test(currentPath) || hasProductQuery) {
+      window.history.replaceState(null, "", "/");
+    }
+  }
+}
+
+async function shareProduct(productId) {
+  const product = PRODUCTS.find((p) => String(p.id) === String(productId));
+  if (!product) return;
+
+  const shareUrl =
+    window.location.protocol === "file:"
+      ? window.location.href
+      : `${window.location.origin}/p/${encodeURIComponent(String(product.id))}`;
+
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({
+        title: `${product.name} | Cherry Sex Shop`,
+        text: `Confira na Cherry Sex Shop: ${product.name}`,
+        url: shareUrl
+      });
+      return;
+    } catch (err) {
+      if (err && err.name === "AbortError") return;
+    }
+  }
+
+  const copied = await copyToClipboard(shareUrl);
+  if (copied) {
+    window.cherryToast(
+      "Link copiado!",
+      "Link do produto pronto para enviar no WhatsApp ou Instagram.",
+      "success"
+    );
+  } else {
+    window.cherryToast("Copie o link", shareUrl, "warning", 8000);
+  }
+}
+
+const scheduleShippingRecalc = debounce(() => {
+  handleCepCalculation();
+}, 420);
 
 function invalidateShippingOnCartChange() {
   if (state.deliveryMode === "pickup" && STORE_SETTINGS.pickup_enabled) {
+    scheduleShippingRecalc.cancel();
+    if (shippingAbortController) {
+      shippingAbortController.abort();
+      shippingAbortController = null;
+    }
     state.shipping = {
       id: "pickup",
       name: STORE_SETTINGS.pickup_label,
@@ -626,21 +700,34 @@ function invalidateShippingOnCartChange() {
     return;
   }
 
+  if (shippingAbortController) {
+    shippingAbortController.abort();
+    shippingAbortController = null;
+  }
+
   state.shipping = null;
   lastShippingCep = "";
+  currentShippingOptions = [];
   const optionsList = document.getElementById("shippingOptionsList");
   const resultBox = document.getElementById("cepResultBox");
   if (optionsList) optionsList.innerHTML = "";
 
   const rawCep = (document.getElementById("cepInput")?.value || "").replace(/\D/g, "");
   if (state.cart.length > 0 && rawCep.length === 8) {
-    handleCepCalculation();
-  } else if (resultBox && state.cart.length === 0) {
-    resultBox.classList.add("hidden");
+    if (resultBox) {
+      resultBox.textContent = "Atualizando opções de frete...";
+      resultBox.classList.remove("hidden");
+    }
+    scheduleShippingRecalc();
+  } else {
+    scheduleShippingRecalc.cancel();
+    if (resultBox && state.cart.length === 0) {
+      resultBox.classList.add("hidden");
+    }
   }
 }
 
-window.addToCart = function (productId) {
+function addToCart(productId) {
   const product = PRODUCTS.find((p) => String(p.id) === String(productId));
   if (!product) return;
 
@@ -679,9 +766,9 @@ window.addToCart = function (productId) {
   invalidateShippingOnCartChange();
   updateCartUI();
   openCartDrawer();
-};
+}
 
-window.changeQty = function (productId, delta) {
+function changeQty(productId, delta) {
   const item = state.cart.find((i) => String(i.id) === String(productId));
   if (!item) return;
 
@@ -699,20 +786,38 @@ window.changeQty = function (productId, delta) {
   }
 
   item.qty += delta;
-  if (item.qty <= 0) {
+  const removed = item.qty <= 0;
+  if (removed) {
     state.cart = state.cart.filter((i) => String(i.id) !== String(productId));
   }
   saveCart();
   invalidateShippingOnCartChange();
-  updateCartUI();
-};
 
-window.removeFromCart = function (productId) {
+  if (!removed) {
+    const container = document.getElementById("cartItemsContainer");
+    const row = Array.from(container?.querySelectorAll("[data-cart-row]") || []).find(
+      (el) => el.dataset.cartRow === String(productId)
+    );
+    if (row) {
+      const priceEl = row.querySelector(".cart-item-price");
+      const qtyEl = row.querySelector("[data-cart-qty]");
+      if (priceEl) priceEl.textContent = formatBRL(item.price * item.qty);
+      if (qtyEl) qtyEl.textContent = String(item.qty);
+      document.getElementById("cartBadge").textContent = state.cart.reduce((sum, i) => sum + i.qty, 0);
+      recalculateTotals();
+      return;
+    }
+  }
+
+  updateCartUI();
+}
+
+function removeFromCart(productId) {
   state.cart = state.cart.filter((i) => String(i.id) !== String(productId));
   saveCart();
   invalidateShippingOnCartChange();
   updateCartUI();
-};
+}
 
 function saveCart() {
   localStorage.setItem("cherry_cart", JSON.stringify(state.cart));
@@ -740,13 +845,13 @@ function updateCartUI() {
         const safeId = escapeHTML(item.id);
         const safeName = escapeHTML(item.name);
         return `
-        <div class="cart-item-row">
+        <div class="cart-item-row" data-cart-row="${safeId}">
           <div class="cart-item-info">
             <h4>${safeName}</h4>
             <div class="cart-item-price">${formatBRL(item.price * item.qty)}</div>
             <div class="qty-controls">
               <button type="button" class="qty-btn" data-action="qty-dec" data-id="${safeId}">-</button>
-              <span>${Number(item.qty || 1)}</span>
+              <span data-cart-qty>${Number(item.qty || 1)}</span>
               <button type="button" class="qty-btn" data-action="qty-inc" data-id="${safeId}">+</button>
             </div>
           </div>
@@ -788,9 +893,12 @@ function recalculateTotals() {
 }
 
 async function handleCepCalculation() {
+  scheduleShippingRecalc.cancel();
+
   const rawCep = document.getElementById("cepInput").value.replace(/\D/g, "");
   const resultBox = document.getElementById("cepResultBox");
   const optionsList = document.getElementById("shippingOptionsList");
+  const btnCalc = document.getElementById("btnCalcCep");
 
   if (rawCep.length !== 8) {
     resultBox.textContent = "Digite um CEP válido com 8 números.";
@@ -798,16 +906,40 @@ async function handleCepCalculation() {
     return;
   }
 
+  if (shippingAbortController) {
+    shippingAbortController.abort();
+  }
+  const controller = new AbortController();
+  shippingAbortController = controller;
+  const calcId = ++shippingCalcSeq;
+
+  if (btnCalc) {
+    btnCalc.disabled = true;
+    btnCalc.textContent = "Calculando...";
+  }
   resultBox.textContent = "Calculando opções de envio discreto...";
   resultBox.classList.remove("hidden");
 
   try {
-    const viaCepRes = await fetch(`https://viacep.com.br/ws/${rawCep}/json/`);
-    const viaCepData = await viaCepRes.json();
+    let viaCepData = viaCepCache.get(rawCep) || null;
+    if (!viaCepData) {
+      viaCepData = await fetchJSON(`https://viacep.com.br/ws/${rawCep}/json/`, {
+        signal: controller.signal
+      });
+      if (viaCepData && !viaCepData.erro) {
+        viaCepCache.set(rawCep, viaCepData);
+      }
+    }
 
-    if (viaCepData.erro) {
+    if (calcId !== shippingCalcSeq) return;
+
+    if (!viaCepData || viaCepData.erro) {
+      state.cepData = null;
+      state.shipping = null;
+      currentShippingOptions = [];
       resultBox.textContent = "CEP não encontrado. Verifique os números.";
       optionsList.innerHTML = "";
+      recalculateTotals();
       return;
     }
 
@@ -817,43 +949,32 @@ async function handleCepCalculation() {
     let options = [];
 
     try {
-      const shipRes = await fetch("/api/calculate-shipping", {
+      const shipData = await fetchJSON("/api/calculate-shipping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ toCep: rawCep, items: state.cart })
+        body: JSON.stringify({ toCep: rawCep, items: state.cart }),
+        signal: controller.signal
       });
-      if (shipRes.ok) {
-        const shipData = await shipRes.json();
-        if (Array.isArray(shipData.options) && shipData.options.length > 0) {
-          options = shipData.options.map((opt) => ({
-            ...opt,
-            id: String(opt.id),
-            days_label: opt.days_label || formatDaysLabel(opt.days)
-          }));
-        }
+      if (Array.isArray(shipData.options) && shipData.options.length > 0) {
+        options = shipData.options.map((opt) => ({
+          ...opt,
+          id: String(opt.id),
+          days_label: opt.days_label || formatDaysLabel(opt.days)
+        }));
       }
-    } catch (_) {}
-
-    if (options.length === 0) {
-      const isSP = viaCepData.uf === "SP";
-      options = [
-        {
-          id: "pac",
-          name: "Correios PAC Discreto",
-          days: isSP ? "3 a 5 dias úteis" : "6 a 9 dias úteis",
-          days_label: isSP ? "3 a 5 dias úteis" : "6 a 9 dias úteis",
-          price: isSP ? 16.9 : 24.9
-        },
-        {
-          id: "sedex",
-          name: "Correios SEDEX Expresso",
-          days: isSP ? "1 a 2 dias úteis" : "2 a 4 dias úteis",
-          days_label: isSP ? "1 a 2 dias úteis" : "2 a 4 dias úteis",
-          price: isSP ? 24.5 : 39.9
-        }
-      ];
+    } catch (shipErr) {
+      if (shipErr && shipErr.name === "AbortError" && !shipErr.code) {
+        return;
+      }
     }
 
+    if (calcId !== shippingCalcSeq) return;
+
+    if (options.length === 0) {
+      options = buildFallbackShippingOptions(viaCepData.uf);
+    }
+
+    currentShippingOptions = options;
     state.shipping = options[0];
     lastShippingCep = rawCep;
     optionsList.innerHTML = options
@@ -870,19 +991,22 @@ async function handleCepCalculation() {
       )
       .join("");
 
-    document.querySelectorAll('input[name="shippingChoice"]').forEach((radio) => {
-      radio.addEventListener("change", (e) => {
-        const selected = options.find((o) => String(o.id) === String(e.target.value));
-        if (selected) {
-          state.shipping = selected;
-          recalculateTotals();
-        }
-      });
-    });
-
     recalculateTotals();
   } catch (err) {
-    resultBox.textContent = "Não foi possível consultar o CEP online agora.";
+    if (err && err.name === "AbortError" && !err.code) {
+      return;
+    }
+    if (calcId === shippingCalcSeq) {
+      resultBox.textContent = "Não foi possível consultar o CEP online agora.";
+    }
+  } finally {
+    if (calcId === shippingCalcSeq) {
+      shippingAbortController = null;
+      if (btnCalc) {
+        btnCalc.disabled = false;
+        btnCalc.textContent = "Calcular";
+      }
+    }
   }
 }
 
@@ -986,7 +1110,21 @@ function refreshCheckoutSummary() {
   document.getElementById("checkoutFinalTotal").textContent = formatBRL(total);
 }
 
+function renderPaymentStepError(container, title, message) {
+  container.innerHTML = `
+    <div class="age-denied-msg" style="text-align:left;padding:16px;">
+      <strong>${escapeHTML(title)}</strong><br/>
+      <span>${escapeHTML(message)}</span>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+        <button type="button" class="btn btn-primary btn-sm" data-action="retry-payment">↻ Tentar Novamente</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="back-checkout-step1">← Revisar Dados</button>
+      </div>
+    </div>
+  `;
+}
+
 async function startPaymentFlow(protocol, orderData) {
+  currentOrderContext = { protocol, orderData };
   const container = document.getElementById("paymentBrick_container");
   document.getElementById("checkoutStep1").classList.add("hidden");
   document.getElementById("checkoutStep2").classList.remove("hidden");
@@ -1011,7 +1149,7 @@ async function startPaymentFlow(protocol, orderData) {
     container.innerHTML = `<p style="text-align:center;color:var(--text-muted);padding:28px 10px;">${pixLoadingMsg}</p>`;
 
     try {
-      const response = await fetch("/api/create-payment", {
+      const result = await fetchJSON("/api/create-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1023,21 +1161,14 @@ async function startPaymentFlow(protocol, orderData) {
         })
       });
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Não foi possível gerar o Pix no Mercado Pago.");
-      }
-
       handlePaymentResult(protocol, result);
     } catch (err) {
       console.error("Erro ao gerar Pix:", err);
-      container.innerHTML = `
-        <div class="age-denied-msg" style="text-align:left;padding:16px;">
-          <strong>Não foi possível gerar o Pix:</strong><br/>
-          ${escapeHTML(err.message || "Erro ao comunicar com o Mercado Pago.")}
-        </div>
-      `;
+      renderPaymentStepError(
+        container,
+        "Não foi possível gerar o Pix:",
+        err.message || "Erro ao comunicar com o Mercado Pago."
+      );
     }
     return;
   }
@@ -1046,15 +1177,20 @@ async function startPaymentFlow(protocol, orderData) {
   const publicKey = (window.MP_PUBLIC_KEY || "").trim();
 
   if (!window.MercadoPago) {
-    container.innerHTML = `<div class="age-denied-msg">O script do Mercado Pago não carregou. Recarregue a página.</div>`;
+    renderPaymentStepError(
+      container,
+      "Ambiente de pagamento indisponível:",
+      "O script do Mercado Pago não carregou. Verifique sua conexão e tente novamente."
+    );
     return;
   }
 
   if (!publicKey || publicKey.startsWith("COLE_AQUI")) {
-    container.innerHTML = `
-      <div class="age-denied-msg">
-        A chave <strong>MP_PUBLIC_KEY</strong> ainda não foi definida em <code>js/config.js</code>.
-      </div>`;
+    renderPaymentStepError(
+      container,
+      "Configuração pendente:",
+      "A chave MP_PUBLIC_KEY ainda não foi definida em js/config.js."
+    );
     return;
   }
 
@@ -1063,11 +1199,7 @@ async function startPaymentFlow(protocol, orderData) {
   try {
     const mp = new window.MercadoPago(publicKey, { locale: "pt-BR" });
     const bricksBuilder = mp.bricks();
-
-    const fullName = String(orderData.customer_name || "Cliente").trim();
-    const nameParts = fullName.split(/\s+/);
-    const firstName = nameParts[0] || "Cliente";
-    const lastName = nameParts.slice(1).join(" ") || "Cherry";
+    const { firstName, lastName } = splitFullName(orderData.customer_name);
 
     const settings = {
       initialization: {
@@ -1104,7 +1236,7 @@ async function startPaymentFlow(protocol, orderData) {
         },
         onSubmit: ({ formData }) => {
           return new Promise((resolve, reject) => {
-            fetch("/api/create-payment", {
+            fetchJSON("/api/create-payment", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -1113,11 +1245,6 @@ async function startPaymentFlow(protocol, orderData) {
                 formData
               })
             })
-              .then(async (r) => {
-                const data = await r.json();
-                if (!r.ok) throw new Error(data.error || "Falha no pagamento");
-                return data;
-              })
               .then((result) => {
                 resolve();
                 handlePaymentResult(protocol, result);
@@ -1134,7 +1261,11 @@ async function startPaymentFlow(protocol, orderData) {
         },
         onError: (error) => {
           console.error("Erro no Brick Cartão:", error);
-          container.innerHTML = `<div class="age-denied-msg">Erro ao carregar formulário de cartão: ${escapeHTML(error?.message || "verifique a Public Key.")}</div>`;
+          renderPaymentStepError(
+            container,
+            "Erro ao carregar formulário de cartão:",
+            error?.message || "Verifique sua conexão ou tente novamente."
+          );
         }
       }
     };
@@ -1146,7 +1277,11 @@ async function startPaymentFlow(protocol, orderData) {
     );
   } catch (err) {
     console.error("Falha ao criar Brick Cartão:", err);
-    container.innerHTML = `<div class="age-denied-msg">Não foi possível iniciar o pagamento: ${escapeHTML(err?.message || "erro na Public Key.")}</div>`;
+    renderPaymentStepError(
+      container,
+      "Não foi possível iniciar o pagamento:",
+      err?.message || "Tente novamente em instantes."
+    );
   }
 }
 
@@ -1219,16 +1354,13 @@ function handlePaymentResult(protocol, result) {
 
     const checkPixOnce = async () => {
       try {
-        const res = await fetch(
+        const check = await fetchJSON(
           `/api/create-payment?paymentId=${encodeURIComponent(result.id)}&protocol=${encodeURIComponent(protocol)}`
         );
-        if (res.ok) {
-          const check = await res.json();
-          if (check.status === "approved") {
-            clearPixPolling();
-            showOrderConfirmed(protocol);
-            return true;
-          }
+        if (check.status === "approved") {
+          clearPixPolling();
+          showOrderConfirmed(protocol);
+          return true;
         }
       } catch (_) {}
       return false;
@@ -1268,6 +1400,7 @@ function handlePaymentResult(protocol, result) {
 
 function showOrderConfirmed(protocol) {
   clearPixPolling();
+  currentOrderContext = null;
   document.getElementById("orderProtocol").textContent = protocol;
   document.getElementById("checkoutStep1").classList.add("hidden");
   document.getElementById("checkoutStep2").classList.add("hidden");
@@ -1276,6 +1409,7 @@ function showOrderConfirmed(protocol) {
   state.cart = [];
   state.shipping = null;
   lastShippingCep = "";
+  currentShippingOptions = [];
   saveCart();
   updateCartUI();
   fetchProductsFromDatabase();
@@ -1299,9 +1433,11 @@ function closeCartDrawer() {
 }
 
 function bindEvents() {
+  const debouncedRenderCatalog = debounce(renderCatalog, 180);
+
   document.getElementById("searchInput").addEventListener("input", (e) => {
     state.search = e.target.value;
-    renderCatalog();
+    debouncedRenderCatalog();
   });
 
   const categoryNav = document.getElementById("categoryNav");
@@ -1324,6 +1460,7 @@ function bindEvents() {
   });
 
   document.getElementById("btnResetFilters").addEventListener("click", () => {
+    debouncedRenderCatalog.cancel();
     state.category = "Todos";
     state.search = "";
     document.getElementById("searchInput").value = "";
@@ -1338,27 +1475,51 @@ function bindEvents() {
     const target = e.target.closest("[data-action]");
     if (!target) return;
     const id = target.dataset.id;
-    if (target.dataset.action === "detail") window.openProductDetail(id);
-    if (target.dataset.action === "add-cart") window.addToCart(id);
+    if (target.dataset.action === "detail") {
+      if (
+        target.tagName === "A" &&
+        (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || (typeof e.button === "number" && e.button !== 0))
+      ) {
+        return;
+      }
+      if (target.tagName === "A") e.preventDefault();
+      openProductDetail(id);
+    }
+    if (target.dataset.action === "add-cart") addToCart(id);
   });
 
   document.getElementById("productModalBody").addEventListener("click", (e) => {
-    const btn = e.target.closest('[data-action="modal-add-cart"]');
-    if (!btn) return;
-    window.addToCart(btn.dataset.id);
-    closeProductModal();
+    const addBtn = e.target.closest('[data-action="modal-add-cart"]');
+    if (addBtn) {
+      addToCart(addBtn.dataset.id);
+      closeProductModal();
+      return;
+    }
+    const shareBtn = e.target.closest('[data-action="modal-share-product"]');
+    if (shareBtn) {
+      shareProduct(shareBtn.dataset.id);
+    }
   });
 
   document.getElementById("cartItemsContainer").addEventListener("click", (e) => {
     const btn = e.target.closest("button[data-action]");
     if (!btn) return;
     const id = btn.dataset.id;
-    if (btn.dataset.action === "qty-dec") window.changeQty(id, -1);
-    if (btn.dataset.action === "qty-inc") window.changeQty(id, 1);
-    if (btn.dataset.action === "remove-cart") window.removeFromCart(id);
+    if (btn.dataset.action === "qty-dec") changeQty(id, -1);
+    if (btn.dataset.action === "qty-inc") changeQty(id, 1);
+    if (btn.dataset.action === "remove-cart") removeFromCart(id);
   });
 
-  document.getElementById("closeProductModal").addEventListener("click", closeProductModal);
+  document.getElementById("closeProductModal").addEventListener("click", () => closeProductModal());
+
+  window.addEventListener("popstate", () => {
+    const pid = getRequestedProductIdFromUrl();
+    if (pid) {
+      openProductDetail(pid, { updateHistory: false });
+    } else if (document.getElementById("productModal").classList.contains("active")) {
+      closeProductModal({ updateHistory: false });
+    }
+  });
   document.getElementById("openCartBtn").addEventListener("click", openCartDrawer);
   document.getElementById("closeCartBtn").addEventListener("click", closeCartDrawer);
   document.getElementById("cartOverlay").addEventListener("click", closeCartDrawer);
@@ -1368,6 +1529,27 @@ function bindEvents() {
     e.target.value = maskCEP(e.target.value);
   });
   document.getElementById("btnCalcCep").addEventListener("click", handleCepCalculation);
+
+  document.getElementById("shippingOptionsList").addEventListener("change", (e) => {
+    if (e.target.name !== "shippingChoice") return;
+    const selected = currentShippingOptions.find((o) => String(o.id) === String(e.target.value));
+    if (selected) {
+      state.shipping = selected;
+      recalculateTotals();
+    }
+  });
+
+  document.getElementById("paymentBrick_container").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    if (btn.dataset.action === "retry-payment" && currentOrderContext) {
+      startPaymentFlow(currentOrderContext.protocol, currentOrderContext.orderData);
+    } else if (btn.dataset.action === "back-checkout-step1") {
+      clearPixPolling();
+      document.getElementById("checkoutStep2").classList.add("hidden");
+      document.getElementById("checkoutStep1").classList.remove("hidden");
+    }
+  });
 
   const custCpfInput = document.getElementById("custCpf");
   custCpfInput.addEventListener("input", (e) => {
@@ -1387,14 +1569,24 @@ function bindEvents() {
     const rawCep = e.target.value.replace(/\D/g, "");
     if (rawCep.length !== 8 || rawCep === lastShippingCep) return;
 
-    document.getElementById("cepInput").value = maskCEP(rawCep);
-    await handleCepCalculation();
-    if (state.cepData) {
-      document.getElementById("checkoutStreet").value = state.cepData.logradouro || "";
-      document.getElementById("checkoutNeighborhood").value = state.cepData.bairro || "";
-      document.getElementById("checkoutCity").value = `${state.cepData.localidade} - ${state.cepData.uf}`;
+    const streetEl = document.getElementById("checkoutStreet");
+    const prevPlaceholder = streetEl ? streetEl.placeholder : "Logradouro";
+    if (streetEl && !streetEl.value) {
+      streetEl.placeholder = "Buscando endereço pelo CEP...";
     }
-    refreshCheckoutSummary();
+
+    try {
+      document.getElementById("cepInput").value = maskCEP(rawCep);
+      await handleCepCalculation();
+      if (state.cepData) {
+        document.getElementById("checkoutStreet").value = state.cepData.logradouro || "";
+        document.getElementById("checkoutNeighborhood").value = state.cepData.bairro || "";
+        document.getElementById("checkoutCity").value = `${state.cepData.localidade} - ${state.cepData.uf}`;
+      }
+      refreshCheckoutSummary();
+    } finally {
+      if (streetEl) streetEl.placeholder = prevPlaceholder;
+    }
   });
 
   document.querySelectorAll('input[name="deliveryMode"]').forEach((radio) => {
@@ -1413,6 +1605,7 @@ function bindEvents() {
   document.getElementById("btnGoCheckout").addEventListener("click", openCheckoutModal);
   document.getElementById("closeCheckoutModal").addEventListener("click", () => {
     clearPixPolling();
+    currentOrderContext = null;
     document.getElementById("checkoutModal").classList.remove("active");
   });
 
@@ -1429,14 +1622,19 @@ function bindEvents() {
     }
   });
 
-  document.getElementById("btnCopyPix").addEventListener("click", () => {
+  document.getElementById("btnCopyPix").addEventListener("click", async () => {
     const code = document.getElementById("pixCopyPasteCode").value;
-    navigator.clipboard.writeText(code);
     const btn = document.getElementById("btnCopyPix");
-    btn.textContent = "✓ Código Pix Copiado!";
-    setTimeout(() => {
-      btn.textContent = "Copiar Código Pix";
-    }, 3000);
+    const copied = await copyToClipboard(code);
+    if (copied) {
+      btn.textContent = "✓ Código Pix Copiado!";
+      setTimeout(() => {
+        btn.textContent = "Copiar Código Pix";
+      }, 3000);
+    } else {
+      document.getElementById("pixCopyPasteCode").select();
+      window.cherryToast("Copie o código acima", "Selecione e copie o código Pix exibido na caixa.", "info");
+    }
   });
 
   document.getElementById("checkoutForm").addEventListener("submit", async (e) => {
@@ -1511,16 +1709,11 @@ function bindEvents() {
     };
 
     try {
-      const orderRes = await fetch("/api/create-order", {
+      const orderResult = await fetchJSON("/api/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(requestBody)
       });
-
-      const orderResult = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderResult.error || "Não foi possível registrar o pedido.");
-      }
 
       document.getElementById("checkoutFinalTotal").textContent = formatBRL(orderResult.order.total);
       await startPaymentFlow(orderResult.protocol, orderResult.order);

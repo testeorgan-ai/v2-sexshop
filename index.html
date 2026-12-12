@@ -4,27 +4,46 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cherry Sex Shop | Prazer • Sedução • Bem-Estar</title>
-   <link rel="icon" type="image/x-icon" href="assets/img/favicon.ico">
-<link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32x32.png">
-<link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16x16.png">
-<link rel="apple-touch-icon" sizes="180x180" href="assets/img/apple-touch-icon.png">
+  <link rel="canonical" href="https://cherrysexshop.com.br/" />
+  <link rel="icon" type="image/x-icon" href="assets/img/favicon.ico" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/img/favicon-32x32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/img/favicon-16x16.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/img/apple-touch-icon.png" />
 
-<!-- Prévia de link (Open Graph / WhatsApp) -->
-<meta property="og:type" content="website">
-<meta property="og:title" content="Cherry Sex Shop | Prazer, Sedução e Bem-Estar">
-<meta property="og:description" content="Descubra produtos selecionados com discrição, qualidade e entrega rápida.">
-<meta property="og:image" content="https://cherry-sex-shop.vercel.app/assets/img/android-chrome-512x512.png">
-<meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="512">
-<meta property="og:image:height" content="512">
-<meta property="og:url" content="https://cherry-sex-shop.vercel.app/">
+  <!-- Prévia de link (Open Graph / WhatsApp / Instagram) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Cherry Sex Shop" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:title" content="Cherry Sex Shop | Prazer, Sedução e Bem-Estar" />
+  <meta property="og:description" content="Descubra produtos selecionados com discrição, qualidade e entrega rápida." />
+  <meta property="og:image" content="https://cherrysexshop.com.br/assets/img/android-chrome-512x512.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
+  <meta property="og:url" content="https://cherrysexshop.com.br/" />
 
-<!-- Compatibilidade extra (Twitter / X e outros apps) -->
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Cherry Sex Shop | Prazer, Sedução e Bem-Estar">
-<meta name="twitter:description" content="Descubra produtos selecionados com discrição, qualidade e entrega rápida.">
-<meta name="twitter:image" content="https://cherry-sex-shop.vercel.app/assets/img/android-chrome-512x512.png">
+  <!-- Compatibilidade extra (Twitter / X e outros apps) -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Cherry Sex Shop | Prazer, Sedução e Bem-Estar" />
+  <meta name="twitter:description" content="Descubra produtos selecionados com discrição, qualidade e entrega rápida." />
+  <meta name="twitter:image" content="https://cherrysexshop.com.br/assets/img/android-chrome-512x512.png" />
   <meta name="description" content="Boutique íntima com entrega 100% discreta, embalagem neutra e pagamento seguro. Prazer, sedução e bem-estar." />
+  <meta name="rating" content="adult" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "OnlineStore",
+    "name": "Cherry Sex Shop",
+    "url": "https://cherrysexshop.com.br/",
+    "logo": "https://cherrysexshop.com.br/assets/img/logo.png",
+    "description": "Boutique íntima com entrega 100% discreta, embalagem neutra e pagamento seguro.",
+    "address": {
+      "@type": "PostalAddress",
+      "addressCountry": "BR"
+    }
+  }
+  </script>
+  <script id="catalogJsonLd" type="application/ld+json"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -33,7 +52,7 @@
 <body>
 
   <!-- MODAL DE VERIFICAÇÃO DE IDADE (+18) -->
-  <div id="ageGateModal" class="modal-backdrop active" role="dialog" aria-modal="true" aria-labelledby="ageGateTitle">
+  <div id="ageGateModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ageGateTitle">
     <div class="modal-card age-gate-card">
       <div class="age-badge">+18</div>
       <h2 id="ageGateTitle">Conteúdo Destinado a Adultos</h2>
@@ -81,6 +100,9 @@
         <img
           src="assets/img/logo.png"
           alt="Cherry Sex Shop"
+          width="58"
+          height="58"
+          decoding="async"
           class="logo-img"
           onerror="this.style.display='none'; document.getElementById('logoFallback').style.display='flex';"
         />
@@ -233,7 +255,7 @@
         <p id="footerPaymentText" class="footer-text">Pix com aprovação imediata (5% OFF), Cartão de Crédito em até 3x sem juros. Envios via Correios (PAC/SEDEX) e transportadoras.</p>
         <div style="display:flex;gap:14px;align-items:center;margin-top:12px;">
           <button id="btnReopenAgeGate" type="button" class="btn-link-muted" style="margin-top:0;">Revisar aviso +18</button>
-          <a href="admin.html" class="btn-link-muted" style="margin-top:0;">Área Restrita</a>
+          <a href="admin.html" rel="nofollow" class="btn-link-muted" style="margin-top:0;">Área Restrita</a>
         </div>
       </div>
     </div>
@@ -436,7 +458,7 @@
           <p style="font-size:0.86rem;color:var(--text-muted);margin-top:4px;">
             Abra o aplicativo do seu banco, escolha <strong>Pix QR Code</strong> ou <strong>Pix Copia e Cola</strong>.
           </p>
-          <img id="pixQrImage" src="" alt="QR Code Pix" class="pix-qr-img" />
+          <img id="pixQrImage" alt="QR Code Pix" class="pix-qr-img" />
           <textarea id="pixCopyPasteCode" rows="3" readonly class="pix-code-textarea"></textarea>
           <button type="button" id="btnCopyPix" class="btn btn-primary btn-full">
             Copiar Código Pix
@@ -489,6 +511,7 @@
   <script src="https://sdk.mercadopago.com/js/v2"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/config.js"></script>
+  <script src="js/utils.js"></script>
   <script src="js/notify.js"></script>
   <script src="js/app.js"></script>
 </body>

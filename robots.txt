@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Allow: /p/
+Disallow: /admin.html
+Disallow: /api/
+
+Sitemap: https://cherrysexshop.com.br/sitemap.xml

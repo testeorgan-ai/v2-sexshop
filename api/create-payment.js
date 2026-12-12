@@ -2,6 +2,7 @@ const {
   cleanEnv,
   getCleanMpToken,
   getStoreSettings,
+  isSafeImageUrl,
   roundMoney,
   getSafeBaseUrl,
   getOrderByProtocol,
@@ -209,7 +210,7 @@ module.exports = async (req, res) => {
             quantity: Math.max(1, parseInt(item.qty || 1, 10)),
             unit_price: roundMoney(item.price || 0)
           };
-          if (typeof item.image_url === "string" && /^https?:\/\//i.test(item.image_url.trim())) {
+          if (isSafeImageUrl(item.image_url)) {
             itemObj.picture_url = item.image_url.trim();
           }
           return itemObj;
