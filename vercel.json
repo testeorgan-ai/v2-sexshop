@@ -1,4 +1,6 @@
 {
+  "cleanUrls": true,
+  "trailingSlash": false,
   "functions": {
     "api/product-page.js": {
       "includeFiles": "index.html"
@@ -47,7 +49,7 @@
       ]
     },
     {
-      "source": "/admin.html",
+      "source": "/(admin|admin.html)",
       "headers": [
         {
           "key": "X-Robots-Tag",
